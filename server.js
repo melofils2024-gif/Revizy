@@ -1,4 +1,5 @@
 const http = require('http');
+const express = require('express');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
@@ -180,7 +181,7 @@ function isRateLimited(req) {
   return false;
 }
 
-// Rate limiting plus strict pour les endpoints sensibles (IA, paiements)
+// Rate limiting plus strict pour les endpoints sensibles (IA, paiements, auth)
 const SENSITIVE_RATE_LIMIT = {
   '/v1/ai/chat': { max: 10, window: 60 * 1000 },
   '/v1/ai/generate-course': { max: 5, window: 60 * 1000 },
@@ -189,6 +190,7 @@ const SENSITIVE_RATE_LIMIT = {
   '/v1/ai/chapter-exercises': { max: 10, window: 60 * 1000 },
   '/v1/payments/create-transaction': { max: 3, window: 60 * 1000 },
   '/v1/payments/verify': { max: 10, window: 60 * 1000 },
+  '/v1/auth/me': { max: 60, window: 60 * 1000 },
   '/webhook/fedapay': { max: 10, window: 60 * 1000 }
 };
 
@@ -213,13 +215,23 @@ function isSensitiveRateLimited(req, endpoint) {
   validRequests.push(now);
   sensitiveRateLimitStore.set(key, validRequests);
 
+  // Nettoyage périodique pour éviter une croissance mémoire non bornée
+  if (sensitiveRateLimitStore.size > 1000) {
+    const cutoff = now - 5 * 60 * 1000;
+    for (const [k, timestamps] of sensitiveRateLimitStore.entries()) {
+      const valid = timestamps.filter(t => t > cutoff);
+      if (valid.length === 0) sensitiveRateLimitStore.delete(k);
+      else sensitiveRateLimitStore.set(k, valid);
+    }
+  }
+
   return false;
 }
 
-// Rate limiting de l'espace administrateur : 40 requêtes par minute et par
-// IP. Un back-office n'a jamais besoin de plus ; une rafale est un signal
-// d'alerte (test automatisé, script qui cherche les failles).
-const ADMIN_RATE_LIMIT_MAX = 40;
+// Rate limiting de l'espace administrateur : fenêtre stricte par IP.
+// Un back-office n'a pas besoin d'un débit élevé ; une rafale est un
+// signal d'alerte (test automatisé, balayage, tentative d'abus).
+const ADMIN_RATE_LIMIT_MAX = 20;
 const ADMIN_RATE_LIMIT_WINDOW_MS = 60 * 1000;
 const adminRateLimitStore = new Map();
 
@@ -574,25 +586,43 @@ function readRawBody(req, maxBytes = 64 * 1024) {
   return new Promise((resolve, reject) => {
     const chunks = [];
     let size = 0;
+    let ended = false;
     req.on('data', chunk => {
+      if (ended) return;
       size += chunk.length;
       if (size > maxBytes) {
-        reject(new Error('Payload trop volumineux'));
-        req.destroy();
+        ended = true;
+        const err = new Error('Payload trop volumineux');
+        err.statusCode = 413;
+        err.code = 'PAYLOAD_TOO_LARGE';
+        reject(err);
+        // Drainer la requête pour permettre l'envoi d'une réponse 413 propre.
+        try { req.resume(); } catch (_) {}
         return;
       }
       chunks.push(chunk);
     });
-    req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
-    req.on('error', reject);
+    req.on('end', () => { if (!ended) resolve(Buffer.concat(chunks).toString('utf8')); });
+    req.on('error', (e) => { if (!ended) reject(e); });
   });
 }
 
 function parseJsonBody(raw) {
   if (!raw) return {};
-  const parsed = JSON.parse(raw);
+  let parsed;
+  try {
+    parsed = JSON.parse(raw);
+  } catch (e) {
+    const err = new SyntaxError('Corps JSON invalide');
+    err.statusCode = 400;
+    err.code = 'INVALID_JSON';
+    throw err;
+  }
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-    throw new SyntaxError('Le corps de la requête doit être un objet JSON');
+    const err = new SyntaxError('Le corps de la requête doit être un objet JSON');
+    err.statusCode = 400;
+    err.code = 'INVALID_JSON_BODY';
+    throw err;
   }
   return parsed;
 }
@@ -1523,17 +1553,13 @@ if (!ADMIN_EMAILS.length) {
 // qu'un administrateur légitime ne soit jamais verrouillé dehors.
 const ADMIN_EMAILS_OFFICIELS = ['melofils2024@gmail.com', 'dareitmahougnon@gmail.com'];
 
-/** L'adresse (vérifiée par Supabase Auth) fait-elle partie de la liste stricte ? */
+/** L'adresse (vérifiée par Supabase Auth) fait-elle partie des 2 admins autorisés ? */
 function emailAdminAutorise(email) {
   const e = String(email || '').trim().toLowerCase();
   if (!e) return false;
-  // Les deux administrateurs officiels sont toujours autorisés : la variable
-  // ADMIN_EMAILS peut être absente ou périmée sur Render sans les
-  // verrouiller dehors (c'est ce qui a fait échouer le 2e administrateur).
-  if (ADMIN_EMAILS_OFFICIELS.includes(e)) return true;
-  // Pour tous les autres : liste stricte. Une liste vide n'autorise
-  // personne d'autre (fail-closed).
-  return ADMIN_EMAILS.length > 0 && ADMIN_EMAILS.includes(e);
+  // Sécurité haute : seuls les 2 administrateurs officiels sont autorisés.
+  // Toute autre identité, même avec un rôle "admin" en base, est refusée.
+  return ADMIN_EMAILS_OFFICIELS.includes(e);
 }
 
 function mfaExige() {
@@ -1567,22 +1593,21 @@ async function facteursMfaEnregistres(token) {
 }
 
 /**
- * La session a-t-elle le niveau de protection exigé ?
- *  - « aal2 » : OK (mot de passe + code TOTP).
- *  - « aal1 » mais un second facteur EST enregistré : REFUS. Le mot de
- *    passe seul ne suffit plus, c'est exactement ce qu'on veut.
- *  - « aal1 » et AUCUN second facteur enregistré : le compte n'a jamais été
- *    protégé par TOTP (projet Supabase sans MFA, ou secret jamais activé).
- *    L'accès est toléré — sinon personne ne pourrait jamais entrer — mais il
- *    est signalé au client (bandeau « activez la double authentification »)
- *    et journalisé côté serveur.
+ * La session a-t-elle le niveau de protection exigé pour l'administration ?
+ * Sécurisation maximale :
+ *  - MFA désactivée explicitement (ADMIN_MFA_REQUIS=off) : OK.
+ *  - Session « aal2 » (mot de passe + TOTP validé) : OK.
+ *  - Toute autre situation (aal1, facteur absent ou non validé en session) : REFUS.
+ *
+ * Aucun accès admin n'est accordé sur mot de passe seul lorsque la MFA est exigée.
+ * Si aucun facteur n'est encore configuré, l'administrateur doit en enregistrer un
+ * et obtenir une session aal2 avant d'accéder aux fonctions protégées.
  */
 function mfaSatisfait(entitlements) {
   if (!mfaExige()) return { ok: true, raison: 'desactivee' };
   if (sessionDoubleAuthentifiee(entitlements)) return { ok: true, raison: 'aal2' };
   const facteurs = Number(entitlements && entitlements.mfaFacteurs) || 0;
-  if (facteurs === 0) return { ok: true, raison: 'aucun_facteur', aConfigurer: true };
-  return { ok: false, raison: 'facteur_requis' };
+  return { ok: false, raison: facteurs === 0 ? 'mfa_non_configure' : 'mfa_requis', aConfigurer: facteurs === 0 };
 }
 
 /** La session est-elle de niveau « aal2 » (double authentification faite) ? */
@@ -1628,11 +1653,28 @@ async function getEntitlements(req) {
       isAdmin: (() => {
         const isOfficial = ADMIN_EMAILS_OFFICIELS.includes(emailAuth);
         const hasAdminRole = Array.isArray(profile) && Boolean(profile[0]) && profile[0].role === 'admin';
-        const ok = isOfficial || (hasAdminRole && emailAdminAutorise(emailAuth));
+        // Seuls les 2 admins officiels sont autorisés. Tout autre compte,
+        // même marqué admin en base, est refusé (runtime deny).
+        if (hasAdminRole && !isOfficial) {
+          try {
+            securite.declencher('admin_non_autorise', 'critique',
+              `Tentative/présence admin non autorisée refusée pour ${emailAuth || user.id}`,
+              getClientIp(req),
+              String(req.url || '').split('?')[0],
+              { restWrite: payments.supabaseRestWrite, identifiant: String(user.id || ''), details: { email: emailAuth, userId: user.id } }
+            );
+          } catch (_) { /* ne jamais bloquer la requête */ }
+          console.warn('[SECURITE] Rôle admin refusé (hors allowlist 2 admins):', emailAuth, user.id);
+          // Rétrogradation défensive côté serveur (service role) : un imposteur
+          // ne doit pas conserver role=admin en base.
+          payments.supabaseRestWrite(`/rest/v1/profiles?id=eq.${uid}`, 'PATCH', { role: 'client' })
+            .catch((e) => console.warn('[SECURITE] Rétrogradation imposteur échouée:', emailAuth, e && e.message));
+        }
         if (isOfficial && !hasAdminRole) {
+          // Auto-correction défensive pour les 2 admins officiels uniquement.
           payments.supabaseRestWrite(`/rest/v1/profiles?id=eq.${uid}`, 'PATCH', { role: 'admin' }).catch(() => {});
         }
-        return ok;
+        return isOfficial;
       })(),
       aal,
       mfaOk: aal === 'aal2',
@@ -3316,6 +3358,11 @@ const PUBLIC_FILES = new Set([
   '/config.js',
   '/contexts.js',
   '/style.css',
+  '/css/design-system.css',
+  '/css/espace-client.css',
+  '/css/administration.css',
+  '/js/espace-client.js',
+  '/js/administration.js',
   '/site.webmanifest',
   '/favicon.ico',
   '/favicon.svg',
@@ -3347,20 +3394,37 @@ const PAGES_LEGALES = {
 // plates (pas de sous-dossier, pas de « .. », extensions d'image only).
 const ASSETS_DIR = path.join(ROOT, 'assets');
 const ASSETS_EXTENSIONS = new Set(['.jpg', '.jpeg', '.png', '.webp', '.gif', '.svg', '.ico', '.avif']);
+// Ressources front dédiées aux nouveaux espaces (fichiers plats contrôlés).
+const STATIC_DIRS = {
+  '/css/': { dir: path.join(ROOT, 'css'), ext: new Set(['.css']) },
+  '/js/': { dir: path.join(ROOT, 'js'), ext: new Set(['.js']) }
+};
 
 function cheminAssetPublic(publicPath) {
-  if (!publicPath || !publicPath.startsWith('/assets/')) return null;
-  const nom = publicPath.slice('/assets/'.length);
-  if (!nom || nom.includes('..') || nom.includes('/') || nom.includes('\\')) return null;
-  const extension = path.extname(nom).toLowerCase();
-  if (!ASSETS_EXTENSIONS.has(extension)) return null;
-  const chemin = path.join(ASSETS_DIR, nom);
-  try {
-    if (!fs.statSync(chemin).isFile()) return null;
-  } catch (e) {
-    return null;
+  if (!publicPath) return null;
+  if (publicPath.startsWith('/assets/')) {
+    const nom = publicPath.slice('/assets/'.length);
+    if (!nom || nom.includes('..') || nom.includes('/') || nom.includes('\\')) return null;
+    const extension = path.extname(nom).toLowerCase();
+    if (!ASSETS_EXTENSIONS.has(extension)) return null;
+    const chemin = path.join(ASSETS_DIR, nom);
+    try { if (!fs.statSync(chemin).isFile()) return null; } catch (e) { return null; }
+    return chemin;
   }
-  return chemin;
+  for (const [prefix, cfg] of Object.entries(STATIC_DIRS)) {
+    if (publicPath.startsWith(prefix)) {
+      const nom = publicPath.slice(prefix.length);
+      // autorise sous-dossiers simples (ex: js/pages/x.js) mais pas de traversal
+      if (!nom || nom.includes('..') || nom.includes('\\')) return null;
+      const extension = path.extname(nom).toLowerCase();
+      if (!cfg.ext.has(extension)) return null;
+      const chemin = path.join(cfg.dir, nom);
+      if (!chemin.startsWith(cfg.dir + path.sep) && chemin !== cfg.dir) return null;
+      try { if (!fs.statSync(chemin).isFile()) return null; } catch (e) { return null; }
+      return chemin;
+    }
+  }
+  return null;
 }
 
 function serveStatic(req, res) {
@@ -3409,7 +3473,7 @@ function serveStatic(req, res) {
     res.end('404 — fichier introuvable');
     return;
   }
-  const etag = `"${stats.size}-${Math.round(stats.mtimeMs)}"`;
+  const isHtml = ext === '.html' || type.startsWith('text/html');
   const entetes = {
     'Content-Type': type,
     'X-Content-Type-Options': 'nosniff',
@@ -3418,27 +3482,16 @@ function serveStatic(req, res) {
     // le fichier change, le client ne peut jamais rester sur une version
     // périmée après un déploiement.
     'Cache-Control': 'public, max-age=0, must-revalidate',
-    'ETag': etag,
-    'Last-Modified': new Date(stats.mtimeMs).toUTCString()
+    'Last-Modified': new Date(stats.mtimeMs).toUTCString(),
+    'Vary': 'Accept-Encoding'
   };
 
-  const ifNoneMatch = req.headers['if-none-match'];
-  if (ifNoneMatch && String(ifNoneMatch).split(',').some(v => v.trim() === etag)) {
-    res.writeHead(304, entetes);
-    res.end();
-    return;
-  }
+  const siteBase = (process.env.APP_BASE_URL_FRONT || process.env.APP_BASE_URL || 'https://revisy.onrender.com').replace(/\/$/, '');
 
-  const compressible = /^(text\/|application\/javascript|application\/json|image\/svg\+xml)/.test(type);
-  const acceptEncoding = String(req.headers['accept-encoding'] || '');
-  entetes['Vary'] = 'Accept-Encoding';
-
-  fs.readFile(filePath, (readErr, data) => {
-    if (readErr) {
-      res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
-      res.end('404 — fichier introuvable');
-      return;
-    }
+  const sendData = (data) => {
+    const compressible = /^(text\/|application\/javascript|application\/json|image\/svg\+xml)/.test(type);
+    const acceptEncoding = String(req.headers['accept-encoding'] || '');
+    entetes['Vary'] = 'Accept-Encoding';
 
     if (compressible && data.length > 512) {
       if (/\bgzip\b/.test(acceptEncoding)) {
@@ -3473,7 +3526,34 @@ function serveStatic(req, res) {
 
     res.writeHead(200, entetes);
     res.end(data);
+  };
+
+  fs.readFile(filePath, (readErr, data) => {
+    if (readErr) {
+      res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+      res.end('404 — fichier introuvable');
+      return;
+    }
+
+    if (isHtml) {
+      // Rendre les pages HTML prêtes pour un domaine personnalisé : remplace
+      // l'URL par défaut par l'URL publique configurée (APP_BASE_URL_FRONT).
+      const html = data.toString('utf8').replace(/https:\/\/revisy\.onrender\.com/g, siteBase);
+      data = Buffer.from(html, 'utf8');
+    }
+
+    const etag = `"${data.length.toString(16)}-${crypto.createHash('sha1').update(data).digest('hex').slice(0, 16)}"`;
+    entetes['ETag'] = etag;
+    const ifNoneMatch = req.headers['if-none-match'];
+    if (ifNoneMatch && String(ifNoneMatch).split(',').some(v => v.trim() === etag)) {
+      res.writeHead(304, entetes);
+      res.end();
+      return;
+    }
+
+    sendData(data);
   });
+  return;
 }
 
 /**
@@ -4331,27 +4411,74 @@ async function handleAdminAddExercice(req, res) {
 //   3. la session doit être de niveau « aal2 » : mot de passe + code TOTP.
 async function exigerAdmin(req, res) {
   const entitlements = await getEntitlements(req);
+  const chemin = String(req.url || '').split('?')[0];
+  const ip = getClientIp(req);
   if (!entitlements) {
+    try { securite.declencher('admin_auth_requise', 'moyen', `Accès admin sans authentification: ${chemin}`, ip, chemin, { restWrite: payments.supabaseRestWrite }); } catch (_) {}
     sendJson(res, 401, { success: false, code: 'NON_AUTHENTIFIE', error: 'Authentification requise' });
     return null;
   }
   if (!entitlements.isAdmin) {
+    try {
+      securite.declencher('admin_refuse_non_autorise', 'eleve',
+        `Accès admin refusé (non autorisé): ${entitlements.email || entitlements.userId} -> ${chemin}`,
+        ip, chemin,
+        { restWrite: payments.supabaseRestWrite, identifiant: String(entitlements.userId || '') }
+      );
+    } catch (_) {}
+    console.warn('[SECURITE] Accès admin refusé:', entitlements.email, chemin);
     sendJson(res, 403, { success: false, code: 'NON_ADMIN', error: 'Réservé à l\'administration' });
     return null;
   }
-  // Double authentification : sans second facteur validé, l'accès admin
-  // est refusé — sauf si le compte n'a aucun TOTP enregistré (voir
-  // mfaSatisfait), auquel cas l'accès est toléré mais signalé.
+  // Double authentification (sécurisation maximale) : l'accès admin exige
+  // une session de niveau aal2 (mot de passe + TOTP validé).
   const mfa = mfaSatisfait(entitlements);
   if (!mfa.ok) {
+    try {
+      securite.declencher('admin_mfa_requis', 'moyen',
+        `Accès admin bloqué MFA non satisfaite: ${entitlements.email || entitlements.userId} -> ${chemin}`,
+        ip, chemin,
+        { restWrite: payments.supabaseRestWrite, identifiant: String(entitlements.userId || '') }
+      );
+    } catch (_) {}
+    const nonConfigure = Boolean(mfa.aConfigurer);
     sendJson(res, 403, {
       success: false,
       code: 'MFA_REQUIS',
-      error: 'Double authentification requise : validez votre code à usage unique.',
-      mfa: { niveau: entitlements.aal || 'aal1', valide: false, facteurs: entitlements.mfaFacteurs || 0 }
+      error: nonConfigure
+        ? 'Double authentification requise : configurez un code TOTP pour ce compte administrateur.'
+        : 'Double authentification requise : validez votre code à usage unique (session MFA).',
+      mfa: {
+        niveau: entitlements.aal || 'aal1',
+        valide: false,
+        facteurs: entitlements.mfaFacteurs || 0,
+        requis: true,
+        nonConfigure
+      }
     });
     return null;
   }
+
+  // Validation propriétaire requise (email d'approbation) pour les 2 admins.
+  const approval = await ensureAdminLoginApproval(entitlements, req).catch((e) => ({ ok: false, required: true, error: e && e.message }));
+  if (ADMIN_LOGIN_APPROVAL_REQUIRED && !approval.ok) {
+    sendJson(res, 403, {
+      success: false,
+      code: 'ADMIN_APPROVAL_REQUIRED',
+      error: approval.emailSent === false && ADMIN_APPROVAL_FAIL_CLOSED
+        ? 'Validation propriétaire requise : l’email de confirmation n’a pas pu être envoyé. Accès admin bloqué (fail-closed).'
+        : 'Validation propriétaire requise : un email de confirmation a été envoyé. L’accès admin sera autorisé après validation.',
+      approval: {
+        required: true,
+        pending: Boolean(approval.pending),
+        approved: Boolean(approval.approved),
+        emailSent: Boolean(approval.emailSent),
+        expiresAt: approval.approval ? approval.approval.expires_at : null
+      }
+    });
+    return null;
+  }
+
   return entitlements;
 }
 
@@ -4374,6 +4501,351 @@ async function journaliserAdmin(userId, action, cible, details) {
   }
 }
 
+// ── Approbation propriétaire pour connexion admin (2 admins) ─────────
+const ADMIN_LOGIN_APPROVAL_REQUIRED = String(process.env.ADMIN_LOGIN_APPROVAL_REQUIRED || 'on').toLowerCase() !== 'off';
+const ADMIN_APPROVAL_TTL_MINUTES = Math.max(2, Math.min(60, Number(process.env.ADMIN_APPROVAL_TTL_MINUTES || 10)));
+const ADMIN_APPROVAL_FAIL_CLOSED = String(process.env.ADMIN_APPROVAL_FAIL_CLOSED || 'on').toLowerCase() !== 'off';
+const ADMIN_APPROVAL_OWNER_EMAILS = (process.env.ADMIN_APPROVAL_OWNER_EMAILS || ADMIN_EMAILS_OFFICIELS.join(','))
+  .split(',').map(s => s.trim().toLowerCase()).filter(Boolean);
+const ADMIN_APPROVAL_EMAIL_PROVIDER = String(process.env.ADMIN_APPROVAL_EMAIL_PROVIDER || '').trim().toLowerCase(); // resend | console | ''
+const RESEND_API_KEY = String(process.env.RESEND_API_KEY || '').trim();
+const MAIL_FROM = String(process.env.MAIL_FROM || process.env.SMTP_FROM || 'Revisy <no-reply@revisy.app>').trim();
+const ADMIN_APPROVAL_DEV_ECHO = String(process.env.ADMIN_APPROVAL_DEV_ECHO || '').toLowerCase() === 'on';
+const adminApprovalMem = new Map(); // fallback mémoire {id -> record}
+
+function hashApprovalToken(token) {
+  return crypto.createHash('sha256').update(String(token || '')).digest('hex');
+}
+function randomToken(bytes = 32) {
+  return crypto.randomBytes(bytes).toString('hex');
+}
+function nowIso() { return new Date().toISOString(); }
+function approvalExpired(rec) {
+  return !rec || !rec.expires_at || new Date(rec.expires_at).getTime() <= Date.now();
+}
+function baseUrlFromReq(req) {
+  const proto = String(req.headers['x-forwarded-proto'] || 'https').split(',')[0].trim();
+  const host = String(req.headers['x-forwarded-for-host'] || req.headers.host || 'localhost:5000').split(',')[0].trim();
+  return `${proto}://${host}`;
+}
+
+async function approvalStoreWrite(record) {
+  // Tentative Supabase (service role) puis fallback mémoire.
+  try {
+    if (payments && payments.supabaseRestWrite) {
+      const r = await payments.supabaseRestWrite('/rest/v1/admin_login_approvals', 'POST', record);
+      if (r && r.ok) return { ok: true, store: 'supabase', data: r.data };
+    }
+  } catch (e) {
+    console.warn('[ADMIN_APPROVAL] écriture Supabase échouée:', e && e.message);
+  }
+  adminApprovalMem.set(record.id, Object.assign({}, record));
+  return { ok: true, store: 'memory', data: record };
+}
+
+async function approvalStorePatch(id, patch) {
+  try {
+    if (payments && payments.supabaseRestWrite) {
+      const r = await payments.supabaseRestWrite(`/rest/v1/admin_login_approvals?id=eq.${encodeURIComponent(id)}`, 'PATCH', patch);
+      if (r && r.ok) return { ok: true, store: 'supabase' };
+    }
+  } catch (e) {
+    console.warn('[ADMIN_APPROVAL] patch Supabase échoué:', e && e.message);
+  }
+  const cur = adminApprovalMem.get(id);
+  if (cur) { adminApprovalMem.set(id, Object.assign({}, cur, patch)); return { ok: true, store: 'memory' }; }
+  return { ok: false };
+}
+
+async function approvalStoreFindPendingByUser(userId) {
+  try {
+    if (payments && payments.supabaseRestGet) {
+      const rows = await payments.supabaseRestGet(`/rest/v1/admin_login_approvals?user_id=eq.${encodeURIComponent(userId)}&status=eq.pending&order=created_at.desc&limit=5`);
+      if (Array.isArray(rows)) {
+        const fresh = rows.find(r => !approvalExpired(r));
+        if (fresh) return fresh;
+        // Expirer les anciennes en best-effort
+        for (const r of rows) {
+          if (approvalExpired(r)) approvalStorePatch(r.id, { status: 'expired', decided_at: nowIso(), decided_by: 'system' }).catch(() => {});
+        }
+      }
+    }
+  } catch (e) {
+    console.warn('[ADMIN_APPROVAL] lecture Supabase échouée:', e && e.message);
+  }
+  for (const rec of adminApprovalMem.values()) {
+    if (String(rec.user_id) === String(userId) && rec.status === 'pending') {
+      if (approvalExpired(rec)) { rec.status = 'expired'; rec.decided_at = nowIso(); rec.decided_by = 'system'; continue; }
+      return rec;
+    }
+  }
+  return null;
+}
+
+async function approvalStoreFindByTokenHash(tokenHash) {
+  try {
+    if (payments && payments.supabaseRestGet) {
+      const rows = await payments.supabaseRestGet(`/rest/v1/admin_login_approvals?token_hash=eq.${encodeURIComponent(tokenHash)}&order=created_at.desc&limit=1`);
+      if (Array.isArray(rows) && rows[0]) return rows[0];
+    }
+  } catch (e) {
+    console.warn('[ADMIN_APPROVAL] recherche token Supabase échouée:', e && e.message);
+  }
+  for (const rec of adminApprovalMem.values()) {
+    if (rec.token_hash === tokenHash) return rec;
+  }
+  return null;
+}
+
+async function sendApprovalEmail({ to, adminEmail, ip, userAgent, approveUrl, denyUrl, expiresAt }) {
+  const subject = `[Revisy] Validation requise - tentative de connexion admin`;
+  const text = [
+    `Tentative de connexion admin détectée.`,
+    ``,
+    `Compte admin: ${adminEmail}`,
+    `IP: ${ip || 'inconnue'}`,
+    `Appareil: ${userAgent || 'inconnu'}`,
+    `Expiration: ${expiresAt}`,
+    ``,
+    `APPROUVER: ${approveUrl}`,
+    `REFUSER: ${denyUrl}`,
+    ``,
+    `Si vous n'êtes pas à l'origine de cette demande, refusez et vérifiez la sécurité du compte.`
+  ].join('\n');
+  const html = `<div style="font-family:Arial,sans-serif;line-height:1.5;color:#0f172a;max-width:640px">
+    <h2 style="margin:0 0 12px">Validation requise — connexion admin Revisy</h2>
+    <p>Une tentative de connexion à l’espace administration a été détectée.</p>
+    <table style="border-collapse:collapse;margin:12px 0"><tbody>
+      <tr><td style="padding:4px 8px;color:#475569">Compte admin</td><td style="padding:4px 8px"><strong>${escapeHtml(adminEmail)}</strong></td></tr>
+      <tr><td style="padding:4px 8px;color:#475569">IP</td><td style="padding:4px 8px">${escapeHtml(ip || 'inconnue')}</td></tr>
+      <tr><td style="padding:4px 8px;color:#475569">Appareil</td><td style="padding:4px 8px">${escapeHtml((userAgent || 'inconnu').slice(0,180))}</td></tr>
+      <tr><td style="padding:4px 8px;color:#475569">Expiration</td><td style="padding:4px 8px">${escapeHtml(expiresAt)}</td></tr>
+    </tbody></table>
+    <p style="margin:16px 0">
+      <a href="${escapeHtml(approveUrl)}" style="display:inline-block;background:#16a34a;color:#fff;text-decoration:none;padding:10px 16px;border-radius:8px;font-weight:700;margin-right:8px">Approuver</a>
+      <a href="${escapeHtml(denyUrl)}" style="display:inline-block;background:#dc2626;color:#fff;text-decoration:none;padding:10px 16px;border-radius:8px;font-weight:700">Refuser</a>
+    </p>
+    <p style="color:#475569;font-size:13px">Si vous n’êtes pas à l’origine de cette demande, refusez immédiatement et vérifiez la sécurité du compte.</p>
+  </div>`;
+
+  const recipients = Array.isArray(to) ? to.filter(Boolean) : [to].filter(Boolean);
+  if (!recipients.length) return { ok: false, error: 'Aucun destinataire configuré' };
+
+  if (ADMIN_APPROVAL_DEV_ECHO) {
+    console.warn('[ADMIN_APPROVAL][DEV_ECHO] APPROVE:', approveUrl);
+    console.warn('[ADMIN_APPROVAL][DEV_ECHO] DENY:', denyUrl);
+  }
+
+  if (ADMIN_APPROVAL_EMAIL_PROVIDER === 'console') {
+    console.warn('[ADMIN_APPROVAL][CONSOLE] Destinataires:', recipients.join(', '));
+    console.warn('[ADMIN_APPROVAL][CONSOLE] Sujet:', subject);
+    console.warn('[ADMIN_APPROVAL][CONSOLE]', text);
+    return { ok: true, provider: 'console' };
+  }
+
+  if (ADMIN_APPROVAL_EMAIL_PROVIDER === 'resend') {
+    if (!RESEND_API_KEY) return { ok: false, error: 'RESEND_API_KEY manquant' };
+    const resp = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: { 'Authorization': `Bearer ${RESEND_API_KEY}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ from: MAIL_FROM, to: recipients, subject, text, html })
+    });
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok) return { ok: false, error: (data && (data.message || data.error)) || `HTTP ${resp.status}` };
+    return { ok: true, provider: 'resend', id: data.id || null };
+  }
+
+  return { ok: false, error: 'Fournisseur email non configuré (ADMIN_APPROVAL_EMAIL_PROVIDER)' };
+}
+
+async function ensureAdminLoginApproval(ent, req) {
+  if (!ADMIN_LOGIN_APPROVAL_REQUIRED) return { ok: true, required: false };
+  if (!ent || !ent.isAdmin || !ent.userId) return { ok: true, required: false };
+  if (!ADMIN_EMAILS_OFFICIELS.includes(String(ent.email || '').toLowerCase())) return { ok: false, required: true, reason: 'not_official' };
+
+  const existing = await approvalStoreFindPendingByUser(ent.userId);
+  if (existing && existing.status === 'approved' && !approvalExpired(existing)) {
+    return { ok: true, required: true, approved: true, approval: existing };
+  }
+  // Approved approvals: we consider latest approved non-expired? Use separate lookup
+  try {
+    if (payments && payments.supabaseRestGet) {
+      const approvedRows = await payments.supabaseRestGet(`/rest/v1/admin_login_approvals?user_id=eq.${encodeURIComponent(ent.userId)}&status=eq.approved&order=decided_at.desc&limit=1`);
+      if (Array.isArray(approvedRows) && approvedRows[0] && !approvalExpired(approvedRows[0])) {
+        return { ok: true, required: true, approved: true, approval: approvedRows[0] };
+      }
+    }
+  } catch (_) {}
+  for (const rec of adminApprovalMem.values()) {
+    if (String(rec.user_id) === String(ent.userId) && rec.status === 'approved' && !approvalExpired(rec)) {
+      return { ok: true, required: true, approved: true, approval: rec };
+    }
+  }
+
+  if (existing && existing.status === 'pending' && !approvalExpired(existing)) {
+    return { ok: false, required: true, pending: true, approval: existing, emailSent: existing.details && existing.details.emailSent };
+  }
+
+  // Créer une nouvelle demande
+  const token = randomToken(32);
+  const tokenHash = hashApprovalToken(token);
+  const id = (crypto.randomUUID ? crypto.randomUUID() : randomToken(16));
+  const expiresAt = new Date(Date.now() + ADMIN_APPROVAL_TTL_MINUTES * 60 * 1000).toISOString();
+  const ip = getClientIp(req);
+  const ua = String(req.headers['user-agent'] || '').slice(0, 300);
+  const rec = {
+    id,
+    user_id: ent.userId,
+    email: String(ent.email || '').toLowerCase(),
+    ip,
+    user_agent: ua,
+    token_hash: tokenHash,
+    status: 'pending',
+    created_at: nowIso(),
+    expires_at: expiresAt,
+    decided_at: null,
+    decided_by: null,
+    decision_ip: null,
+    details: { requestedFrom: String(req.url || '').split('?')[0] }
+  };
+  await approvalStoreWrite(rec);
+
+  const base = baseUrlFromReq(req);
+  const approveUrl = `${base}/v1/admin/approval?action=approve&token=${encodeURIComponent(token)}`;
+  const denyUrl = `${base}/v1/admin/approval?action=deny&token=${encodeURIComponent(token)}`;
+  const mail = await sendApprovalEmail({
+    to: ADMIN_APPROVAL_OWNER_EMAILS.length ? ADMIN_APPROVAL_OWNER_EMAILS : ADMIN_EMAILS_OFFICIELS,
+    adminEmail: ent.email,
+    ip, userAgent: ua, approveUrl, denyUrl, expiresAt
+  }).catch(e => ({ ok: false, error: e && e.message }));
+
+  rec.details.emailSent = Boolean(mail.ok);
+  rec.details.emailProvider = mail.provider || ADMIN_APPROVAL_EMAIL_PROVIDER || null;
+  rec.details.emailError = mail.ok ? null : String(mail.error || 'envoi impossible');
+  await approvalStorePatch(rec.id, { details: rec.details });
+
+  try {
+    await journaliserAdmin(ent.userId, 'admin_login_approval_requested', ent.email, { ip, expiresAt, emailSent: mail.ok, emailError: rec.details.emailError });
+  } catch (_) {}
+
+  if (!mail.ok) {
+    try { securite.declencher('admin_approval_email_echec', 'critique', `Email approbation admin non envoyé: ${ent.email} - ${rec.details.emailError}`, ip, '/v1/auth/me', { restWrite: payments.supabaseRestWrite }); } catch (_) {}
+    if (ADMIN_APPROVAL_FAIL_CLOSED) {
+      return { ok: false, required: true, pending: true, approval: rec, emailSent: false, error: 'Email de validation non envoyé' };
+    }
+  }
+
+  return { ok: false, required: true, pending: true, approval: rec, emailSent: Boolean(mail.ok) };
+}
+
+function renderApprovalPage({ title, message, ok, details }) {
+  const color = ok ? '#16a34a' : '#dc2626';
+  const rows = Object.entries(details || {}).map(([k,v]) => `<tr><td style="padding:4px 8px;color:#475569">${escapeHtml(k)}</td><td style="padding:4px 8px"><strong>${escapeHtml(String(v ?? ''))}</strong></td></tr>`).join('');
+  return `<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(title)}</title></head>
+  <body style="font-family:Arial,sans-serif;background:#f8fafc;color:#0f172a;padding:24px"><div style="max-width:720px;margin:0 auto;background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:24px">
+  <h1 style="margin-top:0;color:${color}">${escapeHtml(title)}</h1><p>${escapeHtml(message)}</p>
+  ${rows ? `<table style="border-collapse:collapse;margin-top:12px"><tbody>${rows}</tbody></table>` : ''}
+  <p style="margin-top:18px;color:#475569;font-size:13px">Revisy — sécurité administration.</p></div></body></html>`;
+}
+
+function renderApprovalConfirmPage({ token, action, rec }) {
+  const isApprove = action === 'approve';
+  const title = isApprove ? 'Confirmer l’approbation admin' : 'Confirmer le refus';
+  const color = isApprove ? '#16a34a' : '#dc2626';
+  const btn = isApprove ? 'Approuver cette connexion' : 'Refuser cette connexion';
+  const warn = isApprove
+    ? 'Cette action autorisera l’accès admin pour ce compte après validation MFA.'
+    : 'Cette action refusera cette tentative de connexion admin.';
+  return `<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(title)}</title></head>
+  <body style="font-family:Arial,sans-serif;background:#f8fafc;color:#0f172a;padding:24px"><div style="max-width:720px;margin:0 auto;background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:24px">
+  <h1 style="margin-top:0;color:${color}">${escapeHtml(title)}</h1>
+  <p>${escapeHtml(warn)}</p>
+  <table style="border-collapse:collapse;margin:12px 0"><tbody>
+    <tr><td style="padding:4px 8px;color:#475569">Compte admin</td><td style="padding:4px 8px"><strong>${escapeHtml(rec.email || '')}</strong></td></tr>
+    <tr><td style="padding:4px 8px;color:#475569">IP demande</td><td style="padding:4px 8px">${escapeHtml(rec.ip || 'inconnue')}</td></tr>
+    <tr><td style="padding:4px 8px;color:#475569">Expiration lien</td><td style="padding:4px 8px">${escapeHtml(rec.expires_at || '')}</td></tr>
+  </tbody></table>
+  <form method="POST" action="/v1/admin/approval/decision" style="margin-top:16px">
+    <input type="hidden" name="token" value="${escapeHtml(token)}">
+    <input type="hidden" name="action" value="${escapeHtml(action)}">
+    <button type="submit" style="background:${color};color:#fff;border:0;padding:10px 16px;border-radius:8px;font-weight:700;cursor:pointer">${escapeHtml(btn)}</button>
+  </form>
+  <p style="margin-top:18px;color:#475569;font-size:13px">Si vous n’êtes pas à l’origine de cette demande, refusez-la.</p>
+  </div></body></html>`;
+}
+
+async function handleAdminApprovalDecision(req, res) {
+  const url = new URL(req.url, 'http://localhost');
+  const method = String(req.method || 'GET').toUpperCase();
+
+  let token = String(url.searchParams.get('token') || '').trim();
+  let action = String(url.searchParams.get('action') || '').trim().toLowerCase();
+
+  if (method === 'POST') {
+    // Support form-urlencoded or JSON
+    const ct = String(req.headers['content-type'] || '').toLowerCase();
+    if (ct.includes('application/json')) {
+      const body = await readJsonBody(req, 16 * 1024).catch(() => ({}));
+      token = String(body.token || token).trim();
+      action = String(body.action || action).trim().toLowerCase();
+    } else {
+      const raw = await readRawBody(req, 16 * 1024).catch(() => '');
+      const params = new URLSearchParams(raw);
+      token = String(params.get('token') || token).trim();
+      action = String(params.get('action') || action).trim().toLowerCase();
+    }
+  }
+
+  if (!token || !['approve','deny'].includes(action)) {
+    res.writeHead(400, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+    res.end(renderApprovalPage({ title: 'Lien invalide', message: 'Le lien de validation est invalide ou incomplet.', ok: false }));
+    return;
+  }
+  const tokenHash = hashApprovalToken(token);
+  const rec = await approvalStoreFindByTokenHash(tokenHash);
+  if (!rec) {
+    res.writeHead(404, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+    res.end(renderApprovalPage({ title: 'Demande introuvable', message: 'Cette demande de validation est introuvable ou déjà supprimée.', ok: false }));
+    return;
+  }
+  if (rec.status !== 'pending') {
+    const ok = rec.status === 'approved';
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+    res.end(renderApprovalPage({ title: ok ? 'Déjà approuvée' : 'Déjà traitée', message: `Cette demande a déjà le statut: ${rec.status}.`, ok, details: { Compte: rec.email, Statut: rec.status } }));
+    return;
+  }
+  if (approvalExpired(rec)) {
+    await approvalStorePatch(rec.id, { status: 'expired', decided_at: nowIso(), decided_by: 'system' });
+    res.writeHead(410, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+    res.end(renderApprovalPage({ title: 'Lien expiré', message: 'Cette demande d’approbation a expiré. L’administrateur doit se reconnecter pour générer une nouvelle demande.', ok: false, details: { Compte: rec.email } }));
+    return;
+  }
+
+  // GET = page de confirmation (pas d'effet de bord, protection anti-préfetch scanner)
+  if (method !== 'POST') {
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+    res.end(renderApprovalConfirmPage({ token, action, rec }));
+    return;
+  }
+
+  const ip = getClientIp(req);
+  if (action === 'approve') {
+    const approvedUntil = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(); // approbation valide 24h
+    await approvalStorePatch(rec.id, { status: 'approved', decided_at: nowIso(), decided_by: 'owner_email_link', decision_ip: ip, expires_at: approvedUntil });
+    try { await journaliserAdmin(rec.user_id, 'admin_login_approval_approved', rec.email, { ip, approvedUntil }); } catch (_) {}
+    try { securite.declencher('admin_approval_approved', 'info', `Approbation admin accordée: ${rec.email}`, ip, '/v1/admin/approval', { restWrite: payments.supabaseRestWrite }); } catch (_) {}
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+    res.end(renderApprovalPage({ title: 'Accès admin approuvé', message: 'La tentative de connexion admin a été approuvée. L’administrateur peut continuer (MFA toujours requise).', ok: true, details: { Compte: rec.email, 'Validé depuis IP': ip, 'Valide jusqu’au': approvedUntil } }));
+    return;
+  }
+
+  await approvalStorePatch(rec.id, { status: 'denied', decided_at: nowIso(), decided_by: 'owner_email_link', decision_ip: ip });
+  try { await journaliserAdmin(rec.user_id, 'admin_login_approval_denied', rec.email, { ip }); } catch (_) {}
+  try { securite.declencher('admin_approval_denied', 'critique', `Approbation admin refusée: ${rec.email}`, ip, '/v1/admin/approval', { restWrite: payments.supabaseRestWrite }); } catch (_) {}
+  res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+  res.end(renderApprovalPage({ title: 'Accès admin refusé', message: 'La tentative de connexion admin a été refusée. Aucune session admin n’a été autorisée par cette demande.', ok: true, details: { Compte: rec.email, 'Refusé depuis IP': ip } }));
+}
+
 /**
  * GET /v1/auth/me — rôle de l'utilisateur, vérifié côté serveur.
  * Le site s'en sert avant d'ouvrir l'espace admin : même si le navigateur
@@ -4388,26 +4860,36 @@ async function handleAuthMe(req, res) {
   const mfa = mfaSatisfait(ent);
   const aal = ent.aal || 'aal1';
   const facteurs = Number(ent.mfaFacteurs) || 0;
+
+  let approvalState = { required: false, approved: true };
+  if (ent.isAdmin && ADMIN_LOGIN_APPROVAL_REQUIRED) {
+    const ap = await ensureAdminLoginApproval(ent, req).catch((e) => ({ ok: false, required: true, pending: true, error: e && e.message }));
+    approvalState = {
+      required: true,
+      approved: Boolean(ap.ok && ap.approved),
+      pending: Boolean(ap.pending),
+      emailSent: Boolean(ap.emailSent),
+      expiresAt: ap.approval ? ap.approval.expires_at : null,
+      failClosed: ADMIN_APPROVAL_FAIL_CLOSED
+    };
+  }
+
   sendJson(res, 200, {
     success: true,
     authenticated: true,
     isAdmin: Boolean(ent.isAdmin),
     role: ent.isAdmin ? 'admin' : 'client',
-    // Adresse vérifiée par Supabase Auth : sert à confirmer que le compte
-    // correspond bien à la liste ADMIN_EMAILS du serveur.
     email: ent.email || '',
-    // État de la double authentification : le client s'en sert pour
-    // proposer l'activation ou la saisie du code TOTP.
     mfa: {
       exige: Boolean(ent.isAdmin) && mfaExige() && !mfa.ok,
       niveau: aal,
       valide: Boolean(ent.mfaOk),
       facteurs,
       requis: Boolean(ent.isAdmin) && mfaExige() && !mfa.ok,
-      // Aucun TOTP enregistré : le back-office reste accessible au mot de
-      // passe seul, mais le client doit le signaler clairement.
-      nonConfigure: Boolean(ent.isAdmin) && mfaExige() && facteurs === 0 && aal !== 'aal2'
-    }
+      nonConfigure: Boolean(ent.isAdmin) && mfaExige() && facteurs === 0 && aal !== 'aal2',
+      aConfigurer: Boolean(ent.isAdmin) && mfaExige() && facteurs === 0 && aal !== 'aal2'
+    },
+    approval: approvalState
   });
 }
 
@@ -4429,22 +4911,40 @@ async function handleAdminPanel(req, res) {
   }
   const mfa = mfaSatisfait(entitlements);
   if (!mfa.ok) {
+    const nonConfigure = Boolean(mfa.aConfigurer);
     res.writeHead(403, { 'Content-Type': 'application/json; charset=utf-8' });
     res.end(JSON.stringify({
       success: false,
       code: 'MFA_REQUIS',
-      error: 'Double authentification requise.',
-      mfa: { niveau: entitlements.aal || 'aal1', valide: false, facteurs: entitlements.mfaFacteurs || 0 }
+      error: nonConfigure
+        ? 'Double authentification requise : configurez un code TOTP pour ce compte administrateur.'
+        : 'Double authentification requise : validez votre code à usage unique.',
+      mfa: {
+        niveau: entitlements.aal || 'aal1',
+        valide: false,
+        facteurs: entitlements.mfaFacteurs || 0,
+        requis: true,
+        nonConfigure
+      }
     }));
     return;
   }
-  if (mfa.aConfigurer) {
-    // Le compte n'a aucun second facteur enregistré : on laisse entrer (sinon
-    // plus personne ne pourrait administrer), mais on trace l'événement.
-    journaliserAdmin(entitlements.userId, 'admin_acces_sans_mfa', 'admin-panel', {
-      email: entitlements.email || '',
-      raison: 'aucun_facteur_totp_enregistre'
-    });
+  const approval = await ensureAdminLoginApproval(entitlements, req).catch((e) => ({ ok: false, required: true, error: e && e.message }));
+  if (ADMIN_LOGIN_APPROVAL_REQUIRED && !approval.ok) {
+    res.writeHead(403, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+    res.end(JSON.stringify({
+      success: false,
+      code: 'ADMIN_APPROVAL_REQUIRED',
+      error: 'Validation propriétaire requise avant accès admin.',
+      approval: {
+        required: true,
+        pending: Boolean(approval.pending),
+        approved: Boolean(approval.approved),
+        emailSent: Boolean(approval.emailSent),
+        expiresAt: approval.approval ? approval.approval.expires_at : null
+      }
+    }));
+    return;
   }
   const fichier = path.join(ROOT, 'admin.html');
   fs.readFile(fichier, (err, data) => {
@@ -5306,6 +5806,359 @@ async function handleAdminDebloquer(req, res) {
   }
 }
 
+// ── Administration : données complètes (apprenants, contenus, progression) ──
+
+function adminServiceKeyDisponible() {
+  return Boolean(process.env.SUPABASE_SERVICE_KEY);
+}
+
+async function adminRestGet(endpoint) {
+  try { return await payments.supabaseRestGet(endpoint); } catch (_) { return null; }
+}
+
+function normaliserTexteCle(s) {
+  return String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+}
+
+function classeLabelPourNiveau(niveau, serie) {
+  const n = String(niveau || '').toLowerCase();
+  if (n === 'brevet') return '3ème';
+  if (n === 'bac') return serie ? `Terminale (série ${String(serie).toUpperCase()})` : 'Terminale';
+  return niveau || '—';
+}
+
+function construireMatieresParClasseSerie(contextes, chapitresDb) {
+  const ctxList = Array.isArray(contextes) ? contextes : [];
+  const chapitres = Array.isArray(chapitresDb) ? chapitresDb : [];
+  const resultat = [];
+  for (const ctx of ctxList) {
+    if (!ctx) continue;
+    const matieres = ctx.matieres || {};
+    const pays = { code: ctx.code || '', nom: ctx.nom || '', slug: ctx.slug || '' };
+    const niveaux = [];
+
+    const brevetMat = Array.isArray(matieres.brevet) ? matieres.brevet : [];
+    if (brevetMat.length) {
+      const matList = brevetMat.map(m => {
+        const name = (m && (m.name || m.nom || m)) || '';
+        const chapters = chapitres.filter(c => {
+          const niv = String(c.niveau_code || c.niveau || '').toLowerCase();
+          const sub = c.subject_name || (c.subjects && c.subjects.name) || c.matiere || '';
+          const paysOk = !ctx.code || !c.pays && !(c.subjects && c.subjects.pays) || String(c.pays || (c.subjects && c.subjects.pays) || '').toUpperCase() === String(ctx.code).toUpperCase();
+          return niv === 'brevet' && normaliserTexteCle(sub) === normaliserTexteCle(name) && paysOk;
+        });
+        return { nom: name, icone: (m && m.icon) || '', niveau: 'brevet', classe: '3ème', serie: null, chapitresTotal: chapters.length || null };
+      });
+      niveaux.push({ niveau: 'brevet', classe: '3ème', serie: null, libelle: '3ème (Brevet)', matieres: matList });
+    }
+
+    const bac = matieres.bac && typeof matieres.bac === 'object' ? matieres.bac : {};
+    const series = Object.keys(bac).sort();
+    for (const serie of series) {
+      const arr = Array.isArray(bac[serie]) ? bac[serie] : [];
+      if (!arr.length) continue;
+      const matList = arr.map(m => {
+        const name = (m && (m.name || m.nom || m)) || '';
+        const chapters = chapitres.filter(c => {
+          const niv = String(c.niveau_code || c.niveau || '').toLowerCase();
+          const sSerie = String(c.serie_code || c.serie || '').toUpperCase();
+          const sub = c.subject_name || (c.subjects && c.subjects.name) || c.matiere || '';
+          const paysOk = !ctx.code || !c.pays && !(c.subjects && c.subjects.pays) || String(c.pays || (c.subjects && c.subjects.pays) || '').toUpperCase() === String(ctx.code).toUpperCase();
+          return niv === 'bac' && sSerie === String(serie).toUpperCase() && normaliserTexteCle(sub) === normaliserTexteCle(name) && paysOk;
+        });
+        return { nom: name, icone: (m && m.icon) || '', niveau: 'bac', classe: 'Terminale', serie, chapitresTotal: chapters.length || null };
+      });
+      niveaux.push({ niveau: 'bac', classe: 'Terminale', serie, libelle: `Terminale — série ${serie}`, matieres: matList });
+    }
+
+    if (niveaux.length) resultat.push({ pays, niveaux });
+  }
+  return resultat;
+}
+
+async function chargerDonneesAdminCompletes() {
+  const serviceOk = adminServiceKeyDisponible();
+  const [profiles, unlockedCh, unlockedEp, activites, epreuvesRows, subjectsRows, chaptersRows, admins] = await Promise.all([
+    adminRestGet('/rest/v1/profiles?select=id,email,name,role,niveau,classe,serie,pays,points,created_at&order=created_at.desc&limit=5000'),
+    adminRestGet('/rest/v1/unlocked_chapters?select=id,user_id,chapter_id,title,niveau,subject,price,provider,unlocked_at&order=unlocked_at.desc&limit=10000'),
+    adminRestGet('/rest/v1/unlocked_epreuves?select=user_id,epreuve_id,title,niveau,price,provider,created_at&order=created_at.desc&limit=5000'),
+    adminRestGet('/rest/v1/epreuves_activites?select=id,user_id,epreuve_id,action,created_at&order=created_at.desc&limit=5000'),
+    adminRestGet('/rest/v1/epreuves?select=id,slug,pays,niveau,classe,serie,annee,matiere,type,titre,format,is_free,price,published,created_at&order=created_at.desc&limit=1000'),
+    adminRestGet('/rest/v1/subjects?select=id,code,name,icon,niveau_code,serie_code,display_order,published,pays&limit=2000'),
+    adminRestGet('/rest/v1/chapters?select=id,slug,subject_id,num,title,sa_label,classe,is_free,price,published,pays,subjects(id,code,name,icon,niveau_code,serie_code,pays)&order=num.asc&limit=5000'),
+    adminRestGet('/rest/v1/profiles?select=id,email,name,role,created_at&role=eq.admin&limit=100')
+  ]);
+
+  const profilsAll = Array.isArray(profiles) ? profiles : [];
+  const apprenants = profilsAll.filter(p => String(p.role || 'client').toLowerCase() !== 'admin');
+  const unlocksCh = Array.isArray(unlockedCh) ? unlockedCh : [];
+  const unlocksEp = Array.isArray(unlockedEp) ? unlockedEp : [];
+  const acts = Array.isArray(activites) ? activites : [];
+  const epreuves = Array.isArray(epreuvesRows) ? epreuvesRows : [];
+  const subjects = Array.isArray(subjectsRows) ? subjectsRows : [];
+  const chapters = Array.isArray(chaptersRows) ? chaptersRows : [];
+
+  return { serviceOk, apprenants, profilsAll, unlocksCh, unlocksEp, acts, epreuves, subjects, chapters, admins: Array.isArray(admins) ? admins : [] };
+}
+
+function indexPar(list, keyFn) {
+  const m = new Map();
+  for (const item of (list || [])) {
+    const k = keyFn(item);
+    if (k == null) continue;
+    if (!m.has(k)) m.set(k, []);
+    m.get(k).push(item);
+  }
+  return m;
+}
+
+function resumeEleve(eleve) {
+  return {
+    id: String(eleve.id || ''),
+    nom: eleve.name || '',
+    email: eleve.email || '',
+    niveau: eleve.niveau || '',
+    classe: eleve.classe || '',
+    serie: eleve.serie || '',
+    pays: eleve.pays || '',
+    created_at: eleve.created_at || null
+  };
+}
+
+function construireProgressionApprenants(donnees) {
+  const { apprenants, unlocksCh, chapters } = donnees;
+  const unlocksByUser = indexPar(unlocksCh, u => String(u.user_id || ''));
+  const chaptersBySubjectName = indexPar(chapters, c => normaliserTexteCle(c.subject_name || (c.subjects && c.subjects.name) || '') + '|' + normaliserTexteCle(c.niveau_code || (c.subjects && c.subjects.niveau_code) || c.niveau || '') + '|' + normaliserTexteCle(c.serie_code || (c.subjects && c.subjects.serie_code) || ''));
+
+  return apprenants.map(a => {
+    const uid = String(a.id || '');
+    const mesUnlocks = unlocksByUser.get(uid) || [];
+    const coursMap = new Map();
+    for (const u of mesUnlocks) {
+      const key = normaliserTexteCle(u.subject || '') || 'cours';
+      if (!coursMap.has(key)) coursMap.set(key, { matiere: u.subject || 'Cours', niveau: u.niveau || a.niveau || '', chapitresDebloques: [] });
+      coursMap.get(key).chapitresDebloques.push({
+        chapter_id: u.chapter_id || '',
+        titre: u.title || '',
+        debloque_le: u.unlocked_at || null,
+        provider: u.provider || ''
+      });
+    }
+
+    const cours = Array.from(coursMap.values()).map(c => {
+      let totalConnus = null;
+      const lookupKey = normaliserTexteCle(c.matiere) + '|' + normaliserTexteCle(c.niveau || a.niveau || '') + '|' + normaliserTexteCle(a.serie || '');
+      const dbChaps = chaptersBySubjectName.get(lookupKey) || chaptersBySubjectName.get(normaliserTexteCle(c.matiere) + '|' + normaliserTexteCle(c.niveau || a.niveau || '') + '|') || null;
+      if (dbChaps && dbChaps.length) totalConnus = dbChaps.length;
+      const debloques = c.chapitresDebloques.length;
+      const pctAcces = (totalConnus && totalConnus > 0) ? Math.round((debloques / totalConnus) * 100) : null;
+      return {
+        cours: c.matiere,
+        niveau: c.niveau || a.niveau || '',
+        classe: a.classe || '',
+        serie: a.serie || '',
+        chapitresDebloques: debloques,
+        chapitresTotalConnus: totalConnus,
+        progressionAcces: pctAcces,
+        chapitres: c.chapitresDebloques
+      };
+    });
+
+    return {
+      apprenant: resumeEleve(a),
+      totalChapitresDebloques: mesUnlocks.length,
+      cours,
+      progressionDisponible: cours.length > 0 || mesUnlocks.length > 0,
+      noteProgression: 'Progression calculée sur les chapitres débloqués/accessibles. La complétion détaillée par chapitre/cours n’est pas enregistrée si non exposée par le système.'
+    };
+  });
+}
+
+async function handleAdminApprenants(req, res) {
+  try {
+    const entitlements = await exigerAdmin(req, res);
+    if (!entitlements) return;
+    const donnees = await chargerDonneesAdminCompletes();
+    const { apprenants, unlocksCh, unlocksEp, acts, epreuves, chapters } = donnees;
+    const unlocksByUser = indexPar(unlocksCh, u => String(u.user_id || ''));
+    const unlocksEpByUser = indexPar(unlocksEp, u => String(u.user_id || ''));
+    const actsByUser = indexPar(acts, a => String(a.user_id || ''));
+    const epMap = new Map((epreuves || []).map(e => [String(e.id), e]));
+
+    const progressionParApprenant = construireProgressionApprenants(donnees);
+    const progByUser = new Map(progressionParApprenant.map(p => [String(p.apprenant.id), p]));
+
+    const liste = apprenants.map(a => {
+      const uid = String(a.id || '');
+      const mesUnlocks = unlocksByUser.get(uid) || [];
+      const mesUnlocksEp = unlocksEpByUser.get(uid) || [];
+      const mesActs = actsByUser.get(uid) || [];
+      const telechargements = mesActs.filter(x => x.action === 'telechargement').map(x => ({
+        epreuve_id: x.epreuve_id,
+        epreuve: (() => { const e = epMap.get(String(x.epreuve_id)); return e ? { id: e.id, titre: e.titre, matiere: e.matiere, type: e.type, niveau: e.niveau, annee: e.annee } : { id: x.epreuve_id }; })(),
+        date: x.created_at || null
+      }));
+      const consultations = mesActs.filter(x => x.action === 'consultation').length;
+      const prog = progByUser.get(uid);
+      return {
+        ...resumeEleve(a),
+        points: a.points ?? null,
+        chapitresDebloques: mesUnlocks.length,
+        chapitresDebloquesDetails: mesUnlocks.map(u => ({ chapter_id: u.chapter_id, titre: u.title || '', matiere: u.subject || '', niveau: u.niveau || '', debloque_le: u.unlocked_at || null })),
+        epreuvesAchetees: mesUnlocksEp.length,
+        epreuvesAcheteesDetails: mesUnlocksEp.map(u => ({ epreuve_id: u.epreuve_id, titre: u.title || '', niveau: u.niveau || '', date: u.created_at || null })),
+        telechargements: telechargements.length,
+        telechargementsDetails: telechargements,
+        consultationsEpreuves: consultations,
+        progression: prog ? prog.cours : [],
+        noteProgression: prog ? prog.noteProgression : 'Données de progression indisponibles.'
+      };
+    });
+
+    const chapitresDisponibles = Array.isArray(chapters) ? chapters.filter(c => c && c.published !== false).length : null;
+    sendJson(res, 200, {
+      success: true,
+      serviceKey: donnees.serviceOk,
+      total: liste.length,
+      apprenants: liste,
+      progressionParApprenant: progressionParApprenant,
+      compteurs: {
+        apprenantsTotal: liste.length,
+        chapitresDisponibles: chapitresDisponibles,
+        chapitresDebloquesTotal: (unlocksCh || []).length,
+        epreuvesTotal: (epreuves || []).length,
+        epreuvesAcheteesTotal: (unlocksEp || []).length,
+        telechargementsTotal: (acts || []).filter(a => a.action === 'telechargement').length,
+        consultationsTotal: (acts || []).filter(a => a.action === 'consultation').length
+      },
+      progressionGlobale: {
+        disponible: progressionParApprenant.length > 0,
+        note: 'Aucun suivi de complétion par chapitre/cours n’est enregistré en base dans le schéma actuel ; la progression affichée est basée sur les accès/déblocages lorsque disponibles.'
+      }
+    });
+  } catch (error) {
+    console.error('handleAdminApprenants error:', error);
+    sendJson(res, 500, { success: false, error: 'Erreur interne du serveur' });
+  }
+}
+
+async function handleAdminChapitres(req, res) {
+  try {
+    const entitlements = await exigerAdmin(req, res);
+    if (!entitlements) return;
+    const donnees = await chargerDonneesAdminCompletes();
+    const { apprenants, unlocksCh, chapters, subjects } = donnees;
+    const userMap = new Map((apprenants || []).map(a => [String(a.id), a]));
+    const unlocksByChapter = indexPar(unlocksCh, u => String(u.chapter_id || ''));
+
+    const chapitres = (chapters || []).map(c => {
+      const sid = String(c.subject_id || (c.subjects && c.subjects.id) || '');
+      const sub = subjects.find(s => String(s.id) === sid) || c.subjects || null;
+      const cid = String(c.id || '');
+      const cslug = String(c.slug || '');
+      const deb = []
+        .concat(unlocksByChapter.get(cid) || [])
+        .concat(cslug ? (unlocksByChapter.get(cslug) || []) : []);
+      const seen = new Set();
+      const debloquesPar = deb.filter(u => {
+        const k = String(u.user_id || '') + '|' + String(u.unlocked_at || '');
+        if (seen.has(k)) return false; seen.add(k); return true;
+      }).map(u => {
+        const el = userMap.get(String(u.user_id || '')) || null;
+        return {
+          user_id: String(u.user_id || ''),
+          nom: el ? (el.name || '') : '',
+          email: el ? (el.email || '') : '',
+          niveau: el ? (el.niveau || '') : '',
+          classe: el ? (el.classe || '') : '',
+          serie: el ? (el.serie || '') : '',
+          debloque_le: u.unlocked_at || null,
+          provider: u.provider || ''
+        };
+      });
+      return {
+        id: cid,
+        slug: c.slug || '',
+        titre: c.title || '',
+        numero: c.num ?? null,
+        matiere: (sub && sub.name) || c.subject_name || '',
+        matiere_code: (sub && sub.code) || '',
+        niveau: (sub && sub.niveau_code) || c.niveau_code || c.niveau || '',
+        serie: (sub && sub.serie_code) || c.serie_code || c.serie || '',
+        classe: c.classe || '',
+        pays: c.pays || (sub && sub.pays) || '',
+        gratuit: Boolean(c.is_free),
+        publie: c.published !== false,
+        prix: c.price ?? 0,
+        debloquesPar,
+        nbDebloques: debloquesPar.length
+      };
+    });
+
+    let contextes = [];
+    try { contextes = typeof listContexts === 'function' ? listContexts() : Object.values(CONTEXTS || {}); } catch (_) { try { contextes = Object.values(CONTEXTS || {}); } catch (_) {} }
+    const matieresParClasseSerie = construireMatieresParClasseSerie(contextes, chapitres);
+
+    const parCours = new Map();
+    for (const ch of chapitres) {
+      const key = `${ch.niveau}|${ch.serie || ''}|${ch.classe || ''}|${ch.matiere}`;
+      if (!parCours.has(key)) parCours.set(key, { matiere: ch.matiere, niveau: ch.niveau, classe: ch.classe, serie: ch.serie, pays: ch.pays, chapitres: 0, debloquesTotal: 0 });
+      const g = parCours.get(key);
+      g.chapitres += 1;
+      g.debloquesTotal += ch.nbDebloques || 0;
+    }
+
+    sendJson(res, 200, {
+      success: true,
+      serviceKey: donnees.serviceOk,
+      compteurs: {
+        chapitresTotal: chapitres.length,
+        chapitresPublies: chapitres.filter(c => c.publie).length,
+        matieresCours: parCours.size,
+        debloquesTotal: (unlocksCh || []).length
+      },
+      matieresParClasseSerie,
+      chapitres,
+      cours: Array.from(parCours.values()).sort((a,b) => String(a.matiere).localeCompare(String(b.matiere), 'fr'))
+    });
+  } catch (error) {
+    console.error('handleAdminChapitres error:', error);
+    sendJson(res, 500, { success: false, error: 'Erreur interne du serveur' });
+  }
+}
+
+async function handleAdminDashboard(req, res) {
+  try {
+    const entitlements = await exigerAdmin(req, res);
+    if (!entitlements) return;
+    const donnees = await chargerDonneesAdminCompletes();
+    const { apprenants, unlocksCh, unlocksEp, acts, epreuves, chapters } = donnees;
+    const epreuvesList = epreuves || [];
+    const published = epreuvesList.filter(e => e && e.published).length;
+    const chapitresPublies = (chapters || []).filter(c => c && c.published !== false).length;
+    const coursSet = new Set((chapters || []).map(c => `${(c.subjects && c.subjects.niveau_code) || c.niveau_code || ''}|${(c.subjects && c.subjects.serie_code) || c.serie_code || ''}|${(c.subjects && c.subjects.name) || c.subject_name || ''}`).filter(x => x !== '||'));
+    sendJson(res, 200, {
+      success: true,
+      serviceKey: donnees.serviceOk,
+      compteurs: {
+        apprenantsTotal: apprenants.length,
+        chapitresDisponibles: chapitresPublies || (chapters || []).length,
+        chapitresTotal: (chapters || []).length,
+        coursActifs: coursSet.size,
+        epreuvesTotal: epreuvesList.length,
+        epreuvesPubliees: published,
+        chapitresDebloquesTotal: (unlocksCh || []).length,
+        epreuvesAcheteesTotal: (unlocksEp || []).length,
+        telechargementsTotal: (acts || []).filter(a => a.action === 'telechargement').length,
+        consultationsTotal: (acts || []).filter(a => a.action === 'consultation').length
+      }
+    });
+  } catch (error) {
+    console.error('handleAdminDashboard error:', error);
+    sendJson(res, 500, { success: false, error: 'Erreur interne du serveur' });
+  }
+}
+
 // Liste des pages indexables : pages landing (programme officiel de
 // chaque pays actif) + chapitres publiés en base. Mise en cache 10 min
 // pour ne pas interroger Supabase à chaque requête.
@@ -5440,6 +6293,32 @@ async function route(req, res) {
     }
   }
 
+  // ── Protection CSRF/Origin pour requêtes mutantes API ─────────────
+  // Défense en profondeur : les endpoints sensibles utilisent déjà Bearer + authZ,
+  // mais on rejette les origines navigateur manifestement non autorisées.
+  const MUTATING = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
+  if (MUTATING.has(req.method) && (requestPath.startsWith('/v1/') || requestPath.startsWith('/webhook/'))) {
+    const origin = String(req.headers.origin || '').trim();
+    if (origin) {
+      const host = String(req.headers.host || '').split(',')[0].trim().toLowerCase();
+      const proto = String(req.headers['x-forwarded-proto'] || 'https').split(',')[0].trim().toLowerCase();
+      const allowed = new Set([`${proto}://${host}`, `https://${host}`, `http://${host}`]);
+      const envOrigin = String(process.env.APP_ORIGIN || '').trim();
+      if (envOrigin) allowed.add(envOrigin.replace(/\/$/, ''));
+      // localhost dev
+      allowed.add('http://localhost:3000'); allowed.add('http://127.0.0.1:3000');
+      allowed.add('http://localhost:5000'); allowed.add('http://127.0.0.1:5000');
+      const okOrigin = allowed.has(origin.replace(/\/$/, ''));
+      // Webhooks externes (ex: FedaPay) n'ont pas d'origin navigateur fiable; ils sont vérifiés par signature.
+      const isWebhook = requestPath.startsWith('/webhook/');
+      if (!okOrigin && !isWebhook) {
+        res.writeHead(403, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ success: false, error: 'Origine non autorisée' }));
+        return;
+      }
+    }
+  }
+
   // ── La page d'administration : servie aux admins uniquement ──────
   if (requestPath === '/admin-panel' && req.method === 'GET') {
     return handleAdminPanel(req, res);
@@ -5498,7 +6377,28 @@ async function route(req, res) {
 
   // ── Administration des épreuves ───────────────────────────────────
   if (req.method === 'GET' && requestPath === '/v1/auth/me') {
+    if (isSensitiveRateLimited(req, requestPath)) {
+      res.writeHead(429, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ success: false, error: 'Trop de requêtes. Attendez un moment.' }));
+      return;
+    }
     return handleAuthMe(req, res);
+  }
+
+  // ── Approbation propriétaire connexion admin (lien email) ─────────
+  if ((requestPath === '/v1/admin/approval' || requestPath === '/v1/admin/approval/decision') && (req.method === 'GET' || req.method === 'POST')) {
+    return handleAdminApprovalDecision(req, res);
+  }
+
+  // ── Administration : supervision (apprenants, contenus, progression) ──
+  if (req.method === 'GET' && requestPath === '/v1/admin/dashboard') {
+    return handleAdminDashboard(req, res);
+  }
+  if (req.method === 'GET' && requestPath === '/v1/admin/apprenants') {
+    return handleAdminApprenants(req, res);
+  }
+  if (req.method === 'GET' && requestPath === '/v1/admin/chapitres') {
+    return handleAdminChapitres(req, res);
   }
 
   if (requestPath === '/v1/admin/epreuves') {
@@ -5703,6 +6603,59 @@ async function route(req, res) {
     return handleFedapayWebhook(req, res);
   }
 
+  // ── Authentification client dédiée (séparation des parcours) ───────
+  if (requestPath === '/connexion' || requestPath.startsWith('/connexion/') ||
+      requestPath === '/inscription' || requestPath.startsWith('/inscription/')) {
+    res.writeHead(200, {
+      'Content-Type': 'text/html; charset=utf-8',
+      'Cache-Control': 'no-store',
+      'X-Content-Type-Options': 'nosniff',
+      'Referrer-Policy': 'strict-origin-when-cross-origin',
+      'X-Robots-Tag': 'noindex, nofollow'
+    });
+    return fs.readFile(path.join(ROOT, 'connexion.html'), (err, data) => {
+      if (err) { res.writeHead(404); res.end('404'); return; }
+      res.end(data);
+    });
+  }
+
+  // ── Nouveaux espaces dédiés (séparation Client / Administration) ───
+  // Espace client : interface d'apprentissage, sans outils/admin.
+  if (requestPath === '/espace-client' || requestPath.startsWith('/espace-client/')) {
+    res.writeHead(200, {
+      'Content-Type': 'text/html; charset=utf-8',
+      'Cache-Control': 'no-store',
+      'X-Content-Type-Options': 'nosniff',
+      'Referrer-Policy': 'strict-origin-when-cross-origin',
+      'X-Robots-Tag': 'noindex, nofollow'
+    });
+    return fs.readFile(path.join(ROOT, 'espace-client.html'), (err, data) => {
+      if (err) { res.writeHead(404); res.end('404'); return; }
+      res.end(data);
+    });
+  }
+
+  // Administration : shell réservé. Toutes les données/opérations admin
+  // restent protégées côté serveur (auth + rôle admin + MFA) via les API.
+  // Le shell n'embarque aucune donnée sensible ; l'UI se déverrouille
+  // uniquement après vérification serveur (/v1/auth/me + endpoints protégés).
+  if (requestPath === '/administration' || requestPath.startsWith('/administration/')) {
+    const noindex = { 'X-Robots-Tag': 'noindex, nofollow, noarchive' };
+    // Connexion unifiée : rediriger vers la page de connexion/inscription.
+    if (requestPath === '/administration/connexion') {
+      res.writeHead(302, { 'Location': '/connexion?next=%2Fadministration%2Ftableau-de-bord', 'Cache-Control': 'no-store', ...noindex });
+      res.end();
+      return;
+    }
+    // Les autres routes admin servent le shell ; l'accès effectif aux
+    // données/fonctions est contrôlé par les API protégées et la vérification.
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', ...noindex });
+    return fs.readFile(path.join(ROOT, 'administration.html'), (err, data) => {
+      if (err) { res.writeHead(404); res.end('404'); return; }
+      res.end(data);
+    });
+  }
+
   // Toute route /v1/ inconnue répond en JSON : on ne renvoie pas la page
   // HTML du site à un client d'API (évite de masquer une route mal nommée
   // et de laisser croire qu'un endpoint existe).
@@ -5714,7 +6667,20 @@ async function route(req, res) {
   return serveStatic(req, res);
 }
 
-const server = http.createServer(async (req, res) => {
+// ── Application Express (fondation backend professionnelle) ─────────
+// Migration progressive : Express fournit le socle (middlewares, cycle
+// requête/réponse, gestion centralisée des erreurs, évolutivité vers un
+// routage modulaire) tout en réutilisant la logique métier/handlers
+// existante sans changement de comportement.
+const app = express();
+app.disable('x-powered-by');
+// Déploiement derrière proxy (Render, reverse proxy) : IP client et proto
+// fiables pour la limitation de débit, la sécurité et les en-têtes HSTS.
+app.set('trust proxy', 1);
+
+// Middleware principal : en-têtes de sécurité, observation des réponses
+// (sécurité/anti-abus) et dispatch vers le routeur applicatif existant.
+app.use(async (req, res) => {
   // ── Headers de sécurité HTTP ───────────────────────────────────
   // Appliquer les headers de sécurité à toutes les réponses
   const originalWriteHead = res.writeHead;
@@ -5733,6 +6699,8 @@ const server = http.createServer(async (req, res) => {
     headers['Permissions-Policy'] = 'camera=(), microphone=(), geolocation=()';
     // Autorise les popups de paiement FedaPay sans partager le contexte d'ouverture.
     headers['Cross-Origin-Opener-Policy'] = 'same-origin-allow-popups';
+    headers['Cross-Origin-Resource-Policy'] = 'same-origin';
+    headers['Origin-Agent-Cluster'] = '?1';
     headers['X-Permitted-Cross-Domain-Policies'] = 'none';
 
     // HSTS : uniquement derrière HTTPS (jamais en développement local).
@@ -5743,12 +6711,21 @@ const server = http.createServer(async (req, res) => {
       headers['Strict-Transport-Security'] = 'max-age=31536000; includeSubDomains';
     }
 
-    // Aucune donnée d'administration ne doit être mise en cache (proxy
-    // partagé, navigateur, disk cache) : c'est de l'information sensible.
+    // Aucune donnée sensible ne doit être mise en cache (proxy partagé,
+    // navigateur, disk cache) : administration, authentification, paiements.
     const chemin = String(req.url || '').split('?')[0];
-    if (chemin.startsWith('/v1/admin') || chemin === '/admin-panel') {
+    if (
+      chemin.startsWith('/v1/admin') ||
+      chemin === '/admin-panel' ||
+      chemin === '/administration' || chemin.startsWith('/administration/') ||
+      chemin.startsWith('/v1/auth') ||
+      chemin.startsWith('/v1/payments')
+    ) {
       headers['Cache-Control'] = 'no-store, no-cache, must-revalidate';
       headers['Pragma'] = 'no-cache';
+      if (chemin.startsWith('/v1/admin') || chemin === '/admin-panel' || chemin === '/administration' || chemin.startsWith('/administration/')) {
+        headers['X-Robots-Tag'] = 'noindex, nofollow, noarchive';
+      }
     }
 
     // CSP : les scripts du site sont générés avec des onclick inline, donc
@@ -5790,18 +6767,71 @@ const server = http.createServer(async (req, res) => {
   try {
     await route(req, res);
   } catch (error) {
+    const status = (error && (error.statusCode || error.status)) || 0;
+    const code = error && error.code;
+    const isPayload = status === 413 || code === 'PAYLOAD_TOO_LARGE' || /Payload trop volumineux/i.test(String(error && error.message || ''));
+    const isBadJson = (error instanceof SyntaxError && (status === 400 || code === 'INVALID_JSON' || code === 'INVALID_JSON_BODY' || /JSON/i.test(String(error.message || ''))));
+    if (isPayload) {
+      if (!res.headersSent) sendJson(res, 413, { success: false, error: 'Payload trop volumineux' });
+      else try { res.end(); } catch (_) {}
+      return;
+    }
+    if (isBadJson) {
+      if (!res.headersSent) sendJson(res, 400, { success: false, error: 'Corps de requête JSON invalide' });
+      else try { res.end(); } catch (_) {}
+      return;
+    }
+    if (status >= 400 && status < 500) {
+      if (!res.headersSent) sendJson(res, status, { success: false, error: String(error.message || 'Requête invalide') });
+      else try { res.end(); } catch (_) {}
+      return;
+    }
     console.error('Erreur non gérée', req.method, (req.url || '').split('?')[0], error && error.stack || error);
     if (!res.headersSent) {
       sendJson(res, 500, { success: false, error: 'Erreur interne du serveur' });
     } else {
-      res.end();
+      try { res.end(); } catch (_) {}
     }
   }
 });
 
+// Serveur HTTP basé sur l'application Express (compatible exports/tests existants)
+const server = http.createServer(app);
+
 process.on('unhandledRejection', reason => {
   console.error('Promesse rejetée non gérée :', reason && reason.stack || reason);
 });
+
+async function auditerAdminsNonAutorises() {
+  try {
+    if (!payments || typeof payments.supabaseRestGet !== 'function' || typeof payments.supabaseRestWrite !== 'function') {
+      return { ok: false, error: 'supabase_rest_indisponible' };
+    }
+    const rows = await payments.supabaseRestGet('/rest/v1/profiles?select=id,email,role&role=eq.admin&limit=200');
+    const admins = Array.isArray(rows) ? rows : [];
+    let demotes = 0;
+    const suspects = [];
+    for (const p of admins) {
+      const email = String(p.email || '').trim().toLowerCase();
+      const id = String(p.id || '').trim();
+      const isOfficial = ADMIN_EMAILS_OFFICIELS.includes(email);
+      if (isOfficial) continue;
+      suspects.push({ id, email });
+      try { securite.declencher('admin_non_autorise_scan', 'critique', `Admin non autorisé détecté par audit: ${email || id}`, 'system', '/internal/admin-audit', { restWrite: payments.supabaseRestWrite }); } catch (_) {}
+      try { await journaliserAdmin(null, 'admin_auto_retrograde_scan', id, { email, ancien_role: 'admin', nouveau_role: 'client' }); } catch (_) {}
+      const wr = await payments.supabaseRestWrite(`/rest/v1/profiles?id=eq.${encodeURIComponent(id)}&role=eq.admin`, 'PATCH', { role: 'client' });
+      if (wr && wr.ok) demotes += 1;
+      else console.warn('[SECURITE] Audit admin: rétrogradation échouée', email || id, wr && wr.error);
+    }
+    if (suspects.length) {
+      console.warn(`[SECURITE] Audit admins: ${suspects.length} suspect(s), ${demotes} rétrogradé(s).`);
+    }
+    return { ok: true, scanned: admins.length, suspects: suspects.length, demoted: demotes };
+  } catch (e) {
+    console.warn('[SECURITE] Audit admins échoué:', e && e.message);
+    return { ok: false, error: e && e.message };
+  }
+}
 
 // Le serveur n'est démarré que s'il est exécuté directement : les fonctions
 // pures restent testables (voir tools/test-serveur.js).
@@ -5812,6 +6842,12 @@ if (require.main === module) {
     try { securite.purger(); } catch (e) { /* sans importance */ }
   }, 5 * 60 * 1000);
   purgeSecurite.unref();
+
+  // Audit périodique: rétrograder tout compte admin hors allowlist officielle.
+  const auditAdmins = () => { auditerAdminsNonAutorises().catch((e) => console.warn('[SECURITE] Audit admins:', e && e.message)); };
+  setTimeout(auditAdmins, 30 * 1000).unref();
+  const auditAdminsInterval = setInterval(auditAdmins, 15 * 60 * 1000);
+  auditAdminsInterval.unref();
 
   server.listen(PORT, () => {
     console.log('Revisy listening on port ' + PORT);
@@ -5839,5 +6875,6 @@ module.exports = {
   etatQuotaIA,
   budgetIA: budgetPourCle,
   cacheDisque,
+  app,
   server
 };

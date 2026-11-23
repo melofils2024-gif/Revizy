@@ -1,0 +1,465 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Espace Client — Revisy</title>
+  <meta name="robots" content="noindex, nofollow">
+  <link rel="stylesheet" href="/css/design-system.css">
+  <link rel="stylesheet" href="/css/espace-client.css">
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="/config.js"></script>
+</head>
+<body class="space-client">
+  <div class="app-shell" id="clientApp">
+    <div class="app-body">
+      <aside class="sidebar" id="clientSidebar" aria-label="Navigation espace client">
+        <div class="sidebar-brand">
+          <span class="brand-mark">R</span>
+          <span>Revisy <small class="ds-muted" style="font-weight:600;font-size:.75rem;">Espace client</small></span>
+        </div>
+        <nav class="sidebar-nav">
+          <div class="nav-section-title">Apprentissage</div>
+          <a class="nav-item active" href="/espace-client/tableau-de-bord" data-view="tableau-de-bord"><span class="nav-icon">🏠</span> Tableau de bord</a>
+          <a class="nav-item" href="/espace-client/formations" data-view="formations"><span class="nav-icon">📚</span> Mes cours</a>
+          <a class="nav-item" href="/espace-client/qcm" data-view="qcm"><span class="nav-icon">📝</span> QCM & Quiz</a>
+          <a class="nav-item" href="/espace-client/epreuves" data-view="epreuves"><span class="nav-icon">🗂️</span> Épreuves</a>
+          <a class="nav-item" href="/espace-client/progression" data-view="progression"><span class="nav-icon">📈</span> Progression</a>
+          <a class="nav-item" href="/espace-client/classement" data-view="classement"><span class="nav-icon">🏆</span> Classement</a>
+          <div class="nav-section-title">Accès & Paiement</div>
+          <a class="nav-item" href="/espace-client/deblocage" data-view="deblocage"><span class="nav-icon">💳</span> Débloquer (MoMo)</a>
+          <div class="nav-section-title">Compte</div>
+          <a class="nav-item" href="/espace-client/profil" data-view="profil"><span class="nav-icon">👤</span> Profil</a>
+          <a class="nav-item" href="/espace-client/parametres" data-view="parametres"><span class="nav-icon">⚙️</span> Paramètres</a>
+          <div class="nav-section-title">Site</div>
+          <a class="nav-item" href="/"><span class="nav-icon">↩</span> Retour au site</a>
+        </nav>
+        <div style="padding:16px;border-top:1px solid var(--ds-border);">
+          <button class="btn btn-secondary" id="clientLogoutBtn" style="width:100%;">Se déconnecter</button>
+        </div>
+      </aside>
+
+      <div class="main-area">
+        <header class="topbar">
+          <div class="topbar-left">
+            <button class="btn btn-ghost mobile-toggle" id="clientMenuBtn" aria-label="Menu">☰</button>
+            <div>
+              <h1 class="topbar-title" id="pageTitle">Tableau de bord</h1>
+              <p class="topbar-subtitle" id="pageSubtitle">Votre parcours de formation</p>
+            </div>
+          </div>
+          <div class="topbar-right">
+            <span class="badge badge-neutral" id="notifBadge" title="Notifications">🔔 Notifications <span id="notifCount">0</span></span>
+            <a class="btn btn-ghost" href="/espace-client/parametres" title="Paramètres du compte">⚙️</a>
+            <div class="user-chip" id="userChip">
+              <span class="avatar" id="userAvatar">?</span>
+              <span id="userNameShort">Compte</span>
+            </div>
+          </div>
+        </header>
+
+        <main class="content" id="clientContent">
+          <div id="authGate" class="card" style="display:none;">
+            <div class="card-body">
+              <h2 class="card-title">Connexion requise</h2>
+              <p class="ds-muted">Connectez-vous pour accéder à votre espace d’apprentissage.</p>
+              <div class="ds-row" style="margin-top:12px;">
+                <a class="btn btn-primary" href="/" id="goAuthLink">Se connecter</a>
+              </div>
+            </div>
+          </div>
+
+          <div id="loadingState" class="card"><div class="card-body">Chargement de votre espace…</div></div>
+
+          <!-- Vue: Tableau de bord -->
+          <section class="view-section" data-view="tableau-de-bord" style="display:none;">
+            <div class="section">
+              <div class="welcome-banner card">
+                <div class="card-body" style="display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap;align-items:center;">
+                  <div>
+                    <p class="ds-muted" style="margin:0 0 4px;">Bienvenue</p>
+                    <h2 id="welcomeTitle" style="margin:0;font-size:1.6rem;">Ravi de vous revoir</h2>
+                    <p id="welcomeMeta" class="ds-muted" style="margin:6px 0 0;">Espace personnel d’apprentissage</p>
+                  </div>
+                  <div class="ds-row">
+                    <a class="btn btn-primary" href="#dash-cours" id="continueMainBtn">Voir mes cours</a>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="section">
+              <div class="stat-grid">
+                <div class="card stat-card"><div class="stat-label">Cours (matières)</div><div class="stat-value" id="statFollowed">—</div><div class="stat-meta">Selon votre classe/série</div></div>
+                <div class="card stat-card"><div class="stat-label">Chapitres accessibles</div><div class="stat-value" id="statCompleted">—</div><div class="stat-meta" id="statCompletedMeta">Gratuits / débloqués / abonnement</div></div>
+                <div class="card stat-card"><div class="stat-label">Progression globale</div><div class="stat-value" id="statProgress">—</div><div class="stat-meta" id="statProgressMeta">Accès / chapitres disponibles</div></div>
+                <div class="card stat-card"><div class="stat-label">Dernier score QCM</div><div class="stat-value" id="statLastScore">—</div><div class="stat-meta">Non disponible si non enregistré</div></div>
+                <div class="card stat-card"><div class="stat-label">Points (XP)</div><div class="stat-value" id="statPoints">—</div><div class="stat-meta">Donnée non disponible si absente</div></div>
+              </div>
+            </div>
+
+            <div class="section" id="dash-cours">
+              <div class="section-head">
+                <div>
+                  <h2 class="section-title">Tous mes cours</h2>
+                  <p class="section-desc">Cours et chapitres correspondant à votre classe et à votre série.</p>
+                </div>
+              </div>
+              <div id="dashboardCoursList" class="ds-stack" style="gap:14px;"></div>
+            </div>
+
+            <div class="section" id="dash-epreuves">
+              <div class="section-head">
+                <div>
+                  <h2 class="section-title">Épreuves me concernant</h2>
+                  <p class="section-desc">Toutes les matières de votre programme, avec recherche et filtres selon vos options.</p>
+                </div>
+              </div>
+              <div class="card"><div class="card-body">
+                <div class="ds-grid" style="grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin-bottom:12px;">
+                  <div class="field" style="margin:0;"><label for="epSearch">Recherche</label><input class="input" id="epSearch" type="search" placeholder="Titre, matière, année…"></div>
+                  <div class="field" style="margin:0;"><label for="epPays">Pays</label><select class="input" id="epPays"><option value="">Mon pays / Tous</option></select></div>
+                  <div class="field" style="margin:0;"><label for="epNiveau">Niveau</label><select class="input" id="epNiveau"><option value="">Tous</option><option value="bac">BAC (Terminale)</option><option value="brevet">Brevet (3ème)</option></select></div>
+                  <div class="field" style="margin:0;"><label for="epClasse">Classe</label><select class="input" id="epClasse"><option value="">Toutes</option></select></div>
+                  <div class="field" style="margin:0;"><label for="epSerie">Série / option</label><select class="input" id="epSerie"><option value="">Toutes</option></select></div>
+                  <div class="field" style="margin:0;"><label for="epMatiere">Matière</label><select class="input" id="epMatiere"><option value="">Toutes les matières</option></select></div>
+                  <div class="field" style="margin:0;"><label for="epType">Type</label><select class="input" id="epType"><option value="">Tous</option><option value="sujet">Sujet</option><option value="corrige">Corrigé</option></select></div>
+                  <div class="field" style="margin:0;"><label for="epAnnee">Année</label><select class="input" id="epAnnee"><option value="">Toutes</option></select></div>
+                </div>
+                <div class="ds-row" style="margin-bottom:10px;gap:8px;flex-wrap:wrap;">
+                  <button class="btn btn-secondary" id="epApplyBtn" type="button">Rechercher</button>
+                  <button class="btn btn-ghost" id="epResetBtn" type="button">Réinitialiser</button>
+                  <span class="ds-muted" id="epMeta" style="font-size:.9rem;"></span>
+                </div>
+                <div id="dashboardEpreuvesList" class="ds-stack" style="gap:10px;"></div>
+              </div></div>
+            </div>
+
+            <div class="section" id="dash-exercices">
+              <div class="section-head">
+                <div>
+                  <h2 class="section-title">Exercices par cours</h2>
+                  <p class="section-desc">QCM, Vrai/Faux et autres exercices concrets liés à chacun de vos cours.</p>
+                </div>
+              </div>
+              <div id="dashboardExercicesList" class="ds-stack" style="gap:14px;"></div>
+            </div>
+
+            <div class="section" style="display:none;">
+              <div id="formationsPreview" class="formations-grid"></div>
+              <div id="badgesArea"></div>
+              <div id="contLastCourse"></div><div id="contLastChapter"></div><div id="contNext"></div><div id="contReco"></div>
+            </div>
+          </section>
+
+          <!-- Vue: Mes cours / formations -->
+          <section class="view-section" data-view="formations" style="display:none;">
+            <div class="section-head">
+              <div>
+                <h2 class="section-title">Mes cours</h2>
+                <p class="section-desc">Tous vos cours et chapitres selon votre classe, série et programme.</p>
+              </div>
+            </div>
+            <div id="formationsList" class="formations-grid"></div>
+            <div class="card" style="margin-top:16px;">
+              <div class="card-header"><h3 class="card-title">Débloquer des cours / accès</h3></div>
+              <div class="card-body">
+                <p class="ds-muted">Certains chapitres ou corrigés peuvent nécessiter un déblocage (achat ou abonnement) selon votre offre. Retrouvez le catalogue complet et les options d’accès sur le site.</p>
+                <div class="ds-row" style="gap:8px;flex-wrap:wrap;margin-top:10px;">
+                  <a class="btn btn-primary" href="/">Ouvrir le catalogue</a>
+                  <a class="btn btn-secondary" href="/#tarifs">Voir les offres</a>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- Vue: Progression -->
+          <section class="view-section" data-view="progression" style="display:none;">
+            <div class="section-head">
+              <div>
+                <h2 class="section-title">Progression des chapitres</h2>
+                <p class="section-desc">États calculés à partir des données disponibles (accès, déblocages, abonnement).</p>
+              </div>
+            </div>
+            <div class="card">
+              <div class="card-body">
+                <div class="ds-row" style="flex-wrap:wrap;margin-bottom:12px;">
+                  <span class="badge badge-success">Terminé</span>
+                  <span class="badge badge-info">En cours</span>
+                  <span class="badge badge-neutral">Débloqué / accessible</span>
+                  <span class="badge badge-warning">Verrouillé</span>
+                </div>
+                <div id="progressList" class="progress-list"></div>
+              </div>
+            </div>
+            <div class="alert alert-info" style="margin-top:12px;">La distinction détaillée “terminé / en cours” dépend de l’enregistrement de progression par chapitre. Si cette donnée n’est pas disponible, l’état affiché reflète l’accès réel (gratuit, abonnement, débloqué ou verrouillé).</div>
+          </section>
+
+          <!-- Vue: Épreuves -->
+          <section class="view-section" data-view="epreuves" style="display:none;">
+            <div class="section-head">
+              <div>
+                <h2 class="section-title">Épreuves d’examen</h2>
+                <p class="section-desc">Toutes les épreuves vous concernant, avec tous les paramètres de recherche.</p>
+              </div>
+            </div>
+            <div class="card"><div class="card-body">
+              <div class="ds-grid" style="grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin-bottom:12px;">
+                <div class="field" style="margin:0;"><label for="epSearchPage">Recherche</label><input class="input" id="epSearchPage" type="search" placeholder="Titre, matière, année…"></div>
+                <div class="field" style="margin:0;"><label for="epPaysPage">Pays</label><select class="input" id="epPaysPage"><option value="">Mon pays / Tous</option></select></div>
+                <div class="field" style="margin:0;"><label for="epNiveauPage">Niveau</label><select class="input" id="epNiveauPage"><option value="">Tous</option><option value="bac">BAC (Terminale)</option><option value="brevet">Brevet (3ème)</option></select></div>
+                <div class="field" style="margin:0;"><label for="epClassePage">Classe</label><select class="input" id="epClassePage"><option value="">Toutes</option></select></div>
+                <div class="field" style="margin:0;"><label for="epSeriePage">Série / option</label><select class="input" id="epSeriePage"><option value="">Toutes</option></select></div>
+                <div class="field" style="margin:0;"><label for="epMatierePage">Matière</label><select class="input" id="epMatierePage"><option value="">Toutes les matières</option></select></div>
+                <div class="field" style="margin:0;"><label for="epTypePage">Type</label><select class="input" id="epTypePage"><option value="">Tous</option><option value="sujet">Sujet</option><option value="corrige">Corrigé</option></select></div>
+                <div class="field" style="margin:0;"><label for="epAnneePage">Année</label><select class="input" id="epAnneePage"><option value="">Toutes</option></select></div>
+              </div>
+              <div class="ds-row" style="margin-bottom:10px;gap:8px;flex-wrap:wrap;">
+                <button class="btn btn-secondary" id="epApplyBtnPage" type="button">Rechercher</button>
+                <button class="btn btn-ghost" id="epResetBtnPage" type="button">Réinitialiser</button>
+                <span class="ds-muted" id="epMetaPage" style="font-size:.9rem;"></span>
+              </div>
+              <div id="epreuvesPageList" class="ds-stack" style="gap:10px;"></div>
+            </div></div>
+          </section>
+
+          <!-- Vue: QCM & Quiz -->
+          <section class="view-section" data-view="qcm" style="display:none;">
+            <div class="section-head">
+              <div>
+                <h2 class="section-title">QCM & Quiz</h2>
+                <p class="section-desc">Exercices adaptés à votre classe et à votre série (tous les paramètres).</p>
+              </div>
+            </div>
+            <div class="card" style="margin-bottom:14px;"><div class="card-body">
+              <h3 class="card-title" style="margin-top:0;">Exercices adaptés à ma classe</h3>
+              <p class="ds-muted" style="margin-top:4px;">Choisissez une matière et générez une banque d’exercices (QCM, Vrai/Faux) selon votre programme.</p>
+              <div class="ds-grid" style="grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;margin:12px 0;">
+                <div class="field" style="margin:0;"><label for="quizSubject">Matière</label><select class="input" id="quizSubject"></select></div>
+                <div class="field" style="margin:0;"><label for="quizCount">Nombre de questions</label><select class="input" id="quizCount"><option value="10">10</option><option value="20" selected>20</option><option value="30">30</option><option value="50">50</option></select></div>
+              </div>
+              <div class="ds-row" style="gap:8px;flex-wrap:wrap;">
+                <button class="btn btn-primary" id="quizLoadBtn" type="button">Préparer mes exercices</button>
+                <button class="btn btn-secondary" id="quizRefreshBtn" type="button">Autres questions</button>
+              </div>
+              <div id="quizStatus" class="ds-muted" style="margin-top:10px;font-size:.9rem;">Choisissez une matière puis lancez vos exercices.</div>
+            </div></div>
+            <div class="card"><div class="card-body">
+              <div id="quizList" class="ds-stack" style="gap:8px;"></div>
+            </div></div>
+          </section>
+
+          <!-- Vue: Classement -->
+          <section class="view-section" data-view="classement" style="display:none;">
+            <div class="section-head">
+              <div>
+                <h2 class="section-title">Classement</h2>
+                <p class="section-desc">Classement des apprenants (points/XP) lorsque disponible.</p>
+              </div>
+              <button class="btn btn-secondary" id="refreshLeaderboardBtn" type="button">Actualiser</button>
+            </div>
+            <div class="card"><div class="card-body" id="leaderboardContent"><div class="ds-muted">Chargement du classement…</div></div></div>
+          </section>
+
+          <!-- Vue: Déblocage / Paiements -->
+          <section class="view-section" data-view="deblocage" style="display:none;">
+            <div class="section-head">
+              <div>
+                <h2 class="section-title">Débloquer des cours (Mobile Money)</h2>
+                <p class="section-desc">Abonnements, accès par chapitre et paramètres de paiement — même concept que l’espace élève.</p>
+              </div>
+            </div>
+
+            <div class="card" style="margin-bottom:14px;border:2px solid #bfdbfe;background:linear-gradient(180deg,#eff6ff 0%,#ffffff 100%);">
+              <div class="card-body">
+                <div class="ds-row" style="justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap;margin-bottom:10px;">
+                  <div>
+                    <span class="badge badge-info">Formule conseillée</span>
+                    <h3 style="margin:8px 0 4px;">Pass Mensuel Réussite — accès illimité</h3>
+                    <p class="ds-muted" style="margin:0;">Accès illimité aux matières et chapitres de votre niveau pendant 30 jours (selon offre disponible).</p>
+                  </div>
+                </div>
+                <div class="ds-grid" style="grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px;margin-top:14px;">
+                  <div class="card" style="margin:0;">
+                    <div class="card-body">
+                      <div style="font-weight:700;color:#1e40af;">Pass Brevet (3ème)</div>
+                      <div style="font-size:1.6rem;font-weight:800;color:#2563eb;margin:8px 0 4px;">2 000 FCFA <span style="font-size:.9rem;font-weight:600;color:#64748b;">/ mois</span></div>
+                      <ul class="ds-muted" style="margin:8px 0 0 18px;line-height:1.7;font-size:.92rem;">
+                        <li>Débloque les cours et fiches Brevet</li>
+                        <li>Exercices (QCM / Vrai-Faux) selon contenus disponibles</li>
+                        <li>Valable 30 jours</li>
+                      </ul>
+                      <a class="btn btn-primary full-width" style="margin-top:12px;" href="/?abonnement=brevet" target="_self">Activer Pass Brevet</a>
+                    </div>
+                  </div>
+                  <div class="card" style="margin:0;border:2px solid #2563eb;">
+                    <div class="card-body">
+                      <div class="ds-row" style="justify-content:space-between;gap:8px;align-items:center;"><div style="font-weight:700;color:#1e40af;">Pass Terminale (BAC)</div><span class="badge badge-success">Populaire</span></div>
+                      <div style="font-size:1.6rem;font-weight:800;color:#2563eb;margin:8px 0 4px;">3 000 FCFA <span style="font-size:.9rem;font-weight:600;color:#64748b;">/ mois</span></div>
+                      <ul class="ds-muted" style="margin:8px 0 0 18px;line-height:1.7;font-size:.92rem;">
+                        <li>Débloque les cours des séries BAC (selon offre)</li>
+                        <li>Exercices et contenus associés selon disponibilité</li>
+                        <li>Accès illimité pendant 30 jours</li>
+                      </ul>
+                      <a class="btn btn-primary full-width" style="margin-top:12px;" href="/?abonnement=bac" target="_self">Activer Pass BAC</a>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="ds-grid" style="grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px;">
+              <div class="card">
+                <div class="card-header"><h3 class="card-title">Paiement abonnement (paramètres)</h3></div>
+                <div class="card-body">
+                  <p class="ds-muted" style="margin-top:0;">Paramètres utilisés pour le paiement Mobile Money manuel (même concept que l’espace élève). Le paiement sécurisé est finalisé via le parcours de paiement du site.</p>
+                  <div class="ds-grid" style="grid-template-columns:1fr;gap:10px;">
+                    <div class="field" style="margin:0;"><label for="paySubFormule">Formule</label>
+                      <select class="input" id="paySubFormule">
+                        <option value="brevet">Pass Brevet 3ème — 2 000 FCFA / mois</option>
+                        <option value="bac" selected>Pass Terminale BAC (A, B, C, D, G) — 3 000 FCFA / mois</option>
+                      </select>
+                    </div>
+                    <div class="field" style="margin:0;"><label for="paySubProvider">Réseau Mobile Money</label>
+                      <select class="input" id="paySubProvider">
+                        <option value="MTN">MTN Mobile Money</option>
+                        <option value="MOOV">Moov Money</option>
+                        <option value="CELTIIS">Celtiis Cash</option>
+                      </select>
+                    </div>
+                    <div class="field" style="margin:0;"><label for="paySubPhone">Numéro de téléphone</label>
+                      <input class="input" id="paySubPhone" type="tel" placeholder="ex: 97 00 00 00">
+                    </div>
+                  </div>
+                  <div class="ds-row" style="margin-top:12px;gap:8px;flex-wrap:wrap;">
+                    <a class="btn btn-primary" id="paySubGoBtn" href="/">Continuer le paiement sécurisé</a>
+                    <span class="ds-muted" style="font-size:.85rem;">Validation serveur + confirmation Mobile Money requises.</span>
+                  </div>
+                </div>
+              </div>
+
+              <div class="card">
+                <div class="card-header"><h3 class="card-title">Débloquer un chapitre individuel</h3></div>
+                <div class="card-body">
+                  <p class="ds-muted" style="margin-top:0;">Paiement à la pièce (selon tarif du chapitre : ex. 100 à 150 FCFA) — MTN / Moov / Celtiis.</p>
+                  <div class="ds-grid" style="grid-template-columns:1fr;gap:10px;">
+                    <div class="field" style="margin:0;"><label for="payChapProvider">Réseau Mobile Money</label>
+                      <select class="input" id="payChapProvider">
+                        <option value="MTN">MTN Mobile Money</option>
+                        <option value="MOOV">Moov Money</option>
+                        <option value="CELTIIS">Celtiis Cash</option>
+                      </select>
+                    </div>
+                    <div class="field" style="margin:0;"><label for="payChapPhone">Numéro de téléphone</label>
+                      <input class="input" id="payChapPhone" type="tel" placeholder="ex: 97 00 00 00">
+                    </div>
+                    <div class="field" style="margin:0;"><label for="payChapSelect">Chapitre à débloquer</label>
+                      <select class="input" id="payChapSelect"><option value="">Chargement des chapitres…</option></select>
+                    </div>
+                  </div>
+                  <div class="ds-row" style="margin-top:12px;gap:8px;flex-wrap:wrap;">
+                    <a class="btn btn-secondary" href="/">Ouvrir le catalogue pour payer</a>
+                  </div>
+                  <p class="ds-muted" style="font-size:.85rem;margin:10px 0 0;">Les chapitres verrouillés de votre programme sont listés selon vos paramètres (classe/série/pays). Le déblocage effectif est appliqué uniquement après vérification serveur du paiement.</p>
+                </div>
+              </div>
+            </div>
+
+            <div class="card" style="margin-top:14px;">
+              <div class="card-header"><h3 class="card-title">Chapitres & accès (vue rapide)</h3></div>
+              <div class="card-body">
+                <p class="ds-muted" style="margin-top:0;">Aperçu de vos chapitres accessibles/verrouillés selon votre profil.</p>
+                <div id="deblocageChaptersList" class="ds-stack" style="gap:8px;"><div class="ds-muted">Chargement…</div></div>
+              </div>
+            </div>
+          </section>
+
+          <!-- Vue: Profil -->
+          <section class="view-section" data-view="profil" style="display:none;">
+            <div class="section-head"><div><h2 class="section-title">Profil</h2><p class="section-desc">Informations de votre compte apprenant.</p></div></div>
+            <div class="card"><div class="card-body"><div id="profileInfo" class="profile-grid"></div></div></div>
+          </section>
+
+          <!-- Vue: Paramètres -->
+          <section class="view-section" data-view="parametres" style="display:none;">
+            <div class="section-head"><div><h2 class="section-title">Paramètres</h2><p class="section-desc">Tous les paramètres de votre espace (profil scolaire, affichage, compte, confidentialité).</p></div></div>
+            <div class="ds-grid" style="grid-template-columns:repeat(auto-fit,minmax(300px,1fr));">
+              <div class="card">
+                <div class="card-header"><h3 class="card-title">Paramètres du profil (classe, série, pays)</h3></div>
+                <div class="card-body">
+                  <p class="ds-muted" style="margin-top:0;">Ces paramètres déterminent vos cours, épreuves et exercices adaptés.</p>
+                  <div id="settingsProfileMsg" class="alert" style="display:none;margin-bottom:10px;"></div>
+                  <div class="ds-grid" style="grid-template-columns:1fr;gap:10px;">
+                    <div class="field" style="margin:0;"><label for="setPays">Pays</label><select class="input" id="setPays"></select></div>
+                    <div class="field" style="margin:0;"><label for="setClasse">Classe</label>
+                      <select class="input" id="setClasse">
+                        <option value="3ème">3ème (Brevet)</option>
+                        <option value="2nde">2nde</option>
+                        <option value="1ère">1ère</option>
+                        <option value="Terminale">Terminale (BAC)</option>
+                      </select>
+                    </div>
+                    <div class="field" style="margin:0;" id="setSerieWrap"><label for="setSerie">Série / option</label>
+                      <select class="input" id="setSerie">
+                        <option value="A">Série A</option>
+                        <option value="B">Série B</option>
+                        <option value="C">Série C</option>
+                        <option value="D">Série D</option>
+                        <option value="G">Série G</option>
+                      </select>
+                    </div>
+                  </div>
+                  <div class="ds-row" style="margin-top:12px;gap:8px;flex-wrap:wrap;">
+                    <button class="btn btn-primary" id="saveProfileParamsBtn" type="button">Enregistrer mes paramètres</button>
+                  </div>
+                  <p class="ds-muted" style="font-size:.85rem;margin:10px 0 0;">Si la synchronisation avec le compte est indisponible, vos paramètres sont conservés sur cet appareil.</p>
+                </div>
+              </div>
+              <div class="card">
+                <div class="card-header"><h3 class="card-title">Affichage</h3></div>
+                <div class="card-body">
+                  <p class="ds-muted" style="margin-top:0;">Personnalisez l’apparence de votre espace.</p>
+                  <div class="ds-row" style="justify-content:space-between;align-items:center;gap:12px;">
+                    <div><strong>Thème sombre</strong><div class="ds-muted" style="font-size:.85rem;">Réduit la luminosité pour le confort visuel.</div></div>
+                    <button class="btn btn-secondary" id="themeToggleBtn" type="button">Activer / Désactiver</button>
+                  </div>
+                </div>
+              </div>
+              <div class="card">
+                <div class="card-header"><h3 class="card-title">Compte</h3></div>
+                <div class="card-body">
+                  <div class="kv-list">
+                    <div class="kv"><span class="k">Session</span><span class="v"><span class="badge badge-success">Active</span></span></div>
+                    <div class="kv"><span class="k">Type de compte</span><span class="v">Apprenant</span></div>
+                  </div>
+                  <p class="ds-muted" style="margin:10px 0 0;">La gestion des informations sensibles (email, mot de passe, confirmation) est assurée par le flux d’authentification sécurisé.</p>
+                  <div class="ds-row" style="margin-top:10px;gap:8px;flex-wrap:wrap;">
+                    <a class="btn btn-secondary" href="/connexion">Gérer l’accès</a>
+                    <a class="btn btn-ghost" href="/">Retour au site</a>
+                  </div>
+                </div>
+              </div>
+              <div class="card">
+                <div class="card-header"><h3 class="card-title">Cookies & confidentialité</h3></div>
+                <div class="card-body">
+                  <ul class="ds-muted" style="margin:0 0 10px 18px;line-height:1.7;">
+                    <li>Stockage local indispensable : session, préférences (pays, classe/série, thème).</li>
+                    <li>Aucun cookie publicitaire ni traceur tiers utilisé par l’espace client.</li>
+                  </ul>
+                  <div class="ds-row" style="flex-wrap:wrap;gap:8px;">
+                    <a class="btn btn-ghost" href="/politique-de-confidentialite">Confidentialité</a>
+                    <a class="btn btn-ghost" href="/cookies">Cookies</a>
+                    <a class="btn btn-ghost" href="/conditions-generales">Conditions</a>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
+
+        </main>
+      </div>
+    </div>
+  </div>
+  <script src="/js/espace-client.js"></script>
+</body>
+</html>

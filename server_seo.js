@@ -516,8 +516,12 @@ ${body}
 function buildRobots() {
   return `User-agent: *
 Allow: /
-Disallow: /admin
-Disallow: /v1/
+Disallow: /v1/admin
+Disallow: /admin-panel
+Disallow: /administration
+Disallow: /espace-client
+Disallow: /tools/
+Disallow: /migrations/
 
 Sitemap: ${SITE_URL}/sitemap.xml
 `;

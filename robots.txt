@@ -2,8 +2,11 @@ User-agent: *
 Allow: /
 Disallow: /v1/admin
 Disallow: /admin-panel
+Disallow: /administration
+Disallow: /espace-client
 Disallow: /tools/
 Disallow: /migrations/
 
-# Robots d'indexation : on veut être indexé, mais pas l'espace d'administration.
+# Robots d'indexation : indexation du contenu public uniquement.
+# Les espaces administration et client (données personnelles) ne sont pas indexés.
 Sitemap: https://revisy.onrender.com/sitemap.xml

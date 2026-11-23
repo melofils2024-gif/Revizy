@@ -4830,12 +4830,12 @@ function updateNavbar() {
     container.innerHTML = isAdmin
       ? `
       ${pays}${theme}
-      <button class="btn btn-outline" onclick="go('admin-dashboard')">${escapeStr(T('nav.admin'))}</button>
+      <a class="btn btn-outline" href="/administration/tableau-de-bord">${escapeStr(T('nav.admin') || 'Administration')}</a>
       <button class="btn btn-ghost" onclick="logout()">${escapeStr(T('nav.logout'))}</button>
     `
       : `
       ${pays}${theme}
-      <button class="btn btn-outline" onclick="go('client-dashboard')">${escapeStr(T('nav.space'))}</button>
+      <a class="btn btn-outline" href="/espace-client/tableau-de-bord">${escapeStr(T('nav.space') || 'Mon espace')}</a>
       <button class="btn btn-ghost" onclick="logout()">${escapeStr(T('nav.logout'))}</button>
     `;
   } else {
@@ -5128,59 +5128,29 @@ async function exigerDoubleAuthentification() {
 async function go(viewId) {
   // Nettoyer les timeouts actifs pour éviter les fuites de mémoire
   clearAllTimeouts();
-  
-  // Séparation stricte des espaces selon le rôle du compte
+
+  // Séparation stricte des environnements :
+  // - l'administration s'utilise exclusivement via l'espace dédié /administration
+  // - l'espace élève/client s'utilise via /espace-client
   if (viewId === 'admin-dashboard') {
     if (!state.user) {
-      go('auth');
+      window.location.href = '/administration/connexion';
       return;
     }
-    if (state.user.role !== 'admin') {
-      alert("Accès réservé aux administrateurs. Tu es connecté en tant qu'élève.");
-      go('client-dashboard');
-      return;
-    }
-    // Double contrôle côté serveur : un rôle modifié dans le navigateur
-    // ne donne jamais accès à l'administration.
-    if (!(await verifierAdminServeur())) {
-      state.user.role = 'client';
-      adminVerifie = { userId: null, at: 0, ok: false };
-      updateNavbar();
-      alert("Accès administrateur refusé.");
-      go('dashboard');
-      return;
-    }
-
-    // Double authentification (mot de passe + code TOTP) : exigée par le
-    // serveur pour tout l'espace administrateur.
-    const mfa = state.adminMfa || null;
-    if (mfa && mfa.exige && !mfa.valide) {
-      const valide = await exigerDoubleAuthentification();
-      adminVerifie = { userId: null, at: 0, ok: false };
-      if (!valide || !(await verifierAdminServeur())) {
-        alert("Double authentification requise pour accéder à l'administration.");
-        go('dashboard');
-        return;
-      }
-    }
-
-    // La page d'administration est chargée à la demande : elle n'est pas
-    // dans le HTML public et le serveur ne la sert qu'à un admin.
-    if (!(await chargerPanneauAdmin())) {
-      alert("Administration indisponible.");
-      go('dashboard');
-      return;
-    }
+    window.location.href = '/administration/tableau-de-bord';
+    return;
   }
   if (viewId === 'client-dashboard') {
     if (!state.user) {
-      go('auth');
+      window.location.href = '/connexion';
       return;
     }
     if (state.user.role === 'admin') {
-      go('admin-dashboard');
+      window.location.href = '/administration/tableau-de-bord';
       return;
     }
+    window.location.href = '/espace-client/tableau-de-bord';
+    return;
   }
 
   document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
@@ -5189,8 +5159,17 @@ async function go(viewId) {
     target.classList.add('active');
     state.currentView = viewId;
   }
-  if (viewId === 'auth' && typeof onAuthPortalChange === 'function') {
-    onAuthPortalChange();
+  if (viewId === 'auth') {
+    if (typeof onAuthPortalChange === 'function') onAuthPortalChange();
+    // Séparation : rediriger les utilisateurs déjà authentifiés vers leur espace dédié.
+    if (state.user && state.user.role === 'admin') {
+      window.location.href = '/administration/tableau-de-bord';
+      return;
+    }
+    if (state.user) {
+      window.location.href = '/espace-client/tableau-de-bord';
+      return;
+    }
   }
   if (viewId === 'client-dashboard' && state.user) renderClientDashboard();
   if (viewId === 'admin-dashboard' && state.user) {
@@ -6534,36 +6513,21 @@ function checkChapterExercise(chapId) {
 
 
 function getAuthPortal() {
-  return document.querySelector('input[name="authPortal"]:checked')?.value === 'admin'
-    ? 'admin'
-    : 'client';
+  // L'interface publique est exclusivement réservée aux élèves/clients.
+  // L'administration dispose de son propre espace dédié (/administration).
+  return 'client';
 }
 
 function onAuthPortalChange() {
-  const portal = getAuthPortal();
   const card = document.querySelector('.auth-card');
   const sub = document.getElementById('authBrandSub');
   const signupNote = document.getElementById('authSignupNote');
   const tabSignup = document.getElementById('tabSignup');
 
-  if (card) card.classList.toggle('portal-admin', portal === 'admin');
-  if (sub) {
-    sub.textContent = portal === 'admin'
-      ? 'Espace Admin — gestion des contenus et des élèves.'
-      : 'Espace Élève — cours, QCM et exercices.';
-  }
-
-  // Inscription publique réservée aux élèves
-  if (portal === 'admin') {
-    if (tabSignup) tabSignup.style.display = 'none';
-    switchAuthTab('login');
-    if (signupNote) signupNote.textContent = 'Les comptes administrateurs ne se créent pas ici.';
-  } else {
-    if (tabSignup) tabSignup.style.display = '';
-    if (signupNote) {
-      signupNote.innerHTML = 'Création d’un compte <strong>élève</strong> uniquement.';
-    }
-  }
+  if (card) card.classList.remove('portal-admin');
+  if (sub) sub.textContent = 'Espace Élève — cours, QCM et exercices.';
+  if (tabSignup) tabSignup.style.display = '';
+  if (signupNote) signupNote.innerHTML = 'Création d’un compte <strong>élève</strong> uniquement.';
   setAuthMessage('');
 }
 
@@ -6690,37 +6654,22 @@ async function handleLogin(e) {
     await hydrateUser(data.user);
     const actualRole = state.user?.role || 'client';
 
-    // Le portail choisi doit correspondre au rôle réel du compte
-    if (wantedPortal === 'admin' && actualRole !== 'admin') {
-      await supabaseClient.auth.signOut();
-      state.user = null;
-      state.unlockedChapterIds = [];
-      state.unlockedMap = {};
+    // Séparation stricte des environnements :
+    // - administrateur -> espace d'administration dédié
+    // - élève/client   -> espace client
+    if (actualRole === 'admin') {
       updateNavbar();
-      setAuthMessage("Ce compte n'est pas administrateur. Choisis « Élève » pour te connecter.");
-      return false;
-    }
-    if (wantedPortal === 'client' && actualRole === 'admin') {
-      await supabaseClient.auth.signOut();
-      state.user = null;
-      state.unlockedChapterIds = [];
-      state.unlockedMap = {};
-      updateNavbar();
-      setAuthMessage('Ce compte est administrateur. Choisis « Admin » pour te connecter.');
+      // Redirection vers l'environnement d'administration (interface et contrôles dédiés).
+      window.location.href = '/administration/tableau-de-bord';
       return false;
     }
 
     updateNavbar();
-
-    // Redirection immediate et automatique apres une connexion / inscription
-    // reussie : l'eleve ou l'admin arrive directement sur son espace.
-    const destinationPostAuth = actualRole === 'admin' ? 'admin-dashboard' : 'dashboard';
-    await go(destinationPostAuth);
-    if (actualRole !== 'admin') {
-      await loadUserUnlocks(data.user.id);
-      await loadPublicStats();
-      renderHomeStats();
-    }
+    await loadUserUnlocks(data.user.id);
+    await loadPublicStats();
+    renderHomeStats();
+    // Redirection vers l'espace client après authentification.
+    window.location.href = '/espace-client/tableau-de-bord';
   } finally {
     setAuthBusy(false);
   }
@@ -6757,11 +6706,7 @@ async function handleSignup(e) {
   const email = emailInput.value.trim();
   const pass = passInput.value;
   const passConf = passConfInput.value;
-  // Inscription publique = élève uniquement (les admins se créent dans Supabase)
-  if (getAuthPortal() === 'admin') {
-    setAuthMessage('Passe sur « Élève » pour t’inscrire. Les comptes admin ne se créent pas ici.');
-    return false;
-  }
+  // Inscription publique = élève/client uniquement (aucun accès/inscription administrateur).
   const role = 'client';
   const classe = (document.getElementById('signupClasse') || {}).value || '3ème';
   const serie = classe !== '3ème'
@@ -7516,24 +7461,33 @@ function renderSourcesEpreuves() {
     const sourcesDispo = ((typeof CONTEXTES !== 'undefined' && CONTEXTES && CONTEXTES.SOURCES_EPREUVES) || [])
       .filter(s => s && s.nom && s.url && s.statut !== 'injoignable');
     const paysEleve = ((typeof etatEpreuves !== 'undefined' && etatEpreuves && etatEpreuves.filtres && etatEpreuves.filtres.pays) || (typeof PAYS_ACTIF !== 'undefined' && PAYS_ACTIF) || 'BJ');
+    // Aligne la section sur les filtres actifs (matière, année, classe, série…)
+    // pour éviter d'afficher tout le catalogue et garder l'interface fluide.
+    const baseDocs = (typeof epreuveFiltree === 'function')
+      ? epreuveFiltree()
+      : (etatEpreuves.catalogue || []);
+    const MAX_DOCS_PAR_SOURCE = 24;
     const sources = [];
     const docsParSource = {};
-    sourcesDispo.forEach(s => { docsParSource[s.id] = []; });
-    (etatEpreuves.catalogue || []).forEach(e => {
+    const totalParSource = {};
+    sourcesDispo.forEach(s => { docsParSource[s.id] = []; totalParSource[s.id] = 0; });
+    baseDocs.forEach(e => {
       const srcs = Array.isArray(e.sources) ? e.sources : [];
       srcs.forEach(s => {
         if (!docsParSource[s.id] || !s) return;
         const okPays = !s.pays || s.pays.length === 0 || s.pays.includes(paysEleve);
         if (!okPays) return;
         if (docsParSource[s.id].some(d => d && d.id === e.id)) return;
-        docsParSource[s.id].push(e);
+        totalParSource[s.id] += 1;
+        if (docsParSource[s.id].length < MAX_DOCS_PAR_SOURCE) docsParSource[s.id].push(e);
       });
     });
-    sourcesDispo.forEach(s => { if ((docsParSource[s.id] || []).length > 0) sources.push(s); });
+    sourcesDispo.forEach(s => { if ((totalParSource[s.id] || 0) > 0) sources.push(s); });
     if (!sources.length) { conteneur.innerHTML = ''; return; }
 
     const cartes = sources.map(s => {
       const docs = docsParSource[s.id] || [];
+      const total = totalParSource[s.id] || docs.length;
       const listeDocs = docs.length
         ? docs.map(d => {
             const formats = Array.isArray(d.formats) ? d.formats : [];
@@ -7554,12 +7508,14 @@ function renderSourcesEpreuves() {
               </div>`;
           }).join('')
         : `<p class="text-muted" style="margin:0;font-size:0.85rem;">${escapeStr('Aucun document pour cette source.')}</p>`;
+      const noteTotal = `<span style="display:block; font-size:0.78rem; color:#64748b; margin:4px 0 10px;">${escapeStr(String(total))} document${total > 1 ? 's' : ''} disponible${total > 1 ? 's' : ''}${total > docs.length ? ' (aperçu limité — affinez les filtres pour cibler une matière/année)' : ''}</span>`;
       return `
         <div style="padding:14px; border:1px solid #e2e8f0; border-radius:12px; background:#fff;">
           <span style="display:inline-block; font-size:0.7rem; font-weight:700; letter-spacing:0.04em; color:#2563eb; background:#eff6ff; border-radius:999px; padding:2px 8px; margin-bottom:8px;">${escapeStr(s.tag || '')}</span>
           <strong style="display:block; font-size:0.95rem; color:#0f172a;">${escapeStr(s.nom)}</strong>
-          <span style="display:block; font-size:0.82rem; color:#475569; margin:6px 0 10px; line-height:1.5;">${escapeStr(s.contenu || '')}</span>
-          <div style="display:grid; gap:8px;">${listeDocs}</div>
+          <span style="display:block; font-size:0.82rem; color:#475569; margin:6px 0 6px; line-height:1.5;">${escapeStr(s.contenu || '')}</span>
+          ${noteTotal}
+          <div style="display:grid; gap:8px; max-height:520px; overflow:auto; padding-right:2px;">${listeDocs}</div>
         </div>`;
     }).join('');
 
@@ -7569,7 +7525,7 @@ function renderSourcesEpreuves() {
           <i data-lucide="book-open"></i>${escapeStr(T('epreuves.sourcesTitre'))}
         </h4>
         <p style="margin:0 0 14px; font-size:0.86rem; color:#475569;">${escapeStr(T('epreuves.sourcesIntro'))}</p>
-        <div style="display:grid; grid-template-columns:repeat(auto-fit,minmax(240px,1fr)); gap:12px;">
+        <div style="display:grid; grid-template-columns:repeat(auto-fit,minmax(280px,1fr)); gap:12px;">
           ${cartes}
         </div>
       </div>`;

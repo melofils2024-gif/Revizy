@@ -1,0 +1,20 @@
+.formations-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: var(--ds-space-4); }
+.formation-card .cover {
+  height: 120px; border-radius: var(--ds-radius-md); margin-bottom: 12px;
+  background: linear-gradient(135deg, #dbeafe, #e0e7ff);
+  display: flex; align-items: center; justify-content: center; font-size: 2rem;
+}
+.space-client .formation-card .cover.alt { background: linear-gradient(135deg, #dcfce7, #dbeafe); }
+.formation-title { margin: 0 0 4px; font-size: 1.05rem; font-weight: 700; }
+.formation-desc { margin: 0 0 10px; color: var(--ds-text-muted); font-size: .9rem; }
+.formation-meta { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0; }
+.user-chip { display: inline-flex; align-items: center; gap: 8px; padding: 6px 10px; border-radius: 999px; background: var(--ds-surface-alt); border: 1px solid var(--ds-border); font-size: .875rem; font-weight: 600; }
+.user-chip .avatar { width: 28px; height: 28px; border-radius: 50%; background: var(--ds-primary-600); color: #fff; display: inline-flex; align-items: center; justify-content: center; font-size: .8rem; }
+.progress-list { display: flex; flex-direction: column; gap: 10px; }
+.progress-item { display: grid; grid-template-columns: 1fr auto; gap: 10px; align-items: center; padding: 12px; border: 1px solid var(--ds-border); border-radius: var(--ds-radius-md); background: #fff; }
+.progress-item .meta { color: var(--ds-text-muted); font-size: .85rem; }
+.profile-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+.profile-field { padding: 12px; border: 1px solid var(--ds-border); border-radius: var(--ds-radius-md); background: var(--ds-surface-alt); }
+.profile-field .label { font-size: .75rem; text-transform: uppercase; letter-spacing: .05em; color: var(--ds-text-muted); font-weight: 700; }
+.profile-field .value { font-weight: 700; margin-top: 4px; }
+.welcome-banner { background: linear-gradient(135deg, #ffffff 0%, #eff6ff 100%); }

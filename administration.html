@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Administration — Revisy</title>
+  <meta name="robots" content="noindex, nofollow, noarchive">
+  <meta name="googlebot" content="noindex, nofollow, noarchive">
+  <link rel="stylesheet" href="/css/design-system.css">
+  <link rel="stylesheet" href="/css/administration.css">
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="/config.js"></script>
+</head>
+<body class="space-admin">
+  <div class="app-shell" id="adminApp">
+    <!-- Gate (affiché tant que l'accès admin n'est pas confirmé côté serveur) -->
+    <main id="adminGate" class="admin-gate" style="display:none;">
+      <div class="card admin-gate-card">
+        <div class="card-body">
+          <div class="sidebar-brand" style="border:0;padding:0 0 12px;justify-content:center;">
+            <span class="brand-mark">R</span><span>Revisy Administration</span>
+          </div>
+          <h1 id="gateTitle" style="margin:0 0 8px;font-size:1.4rem;text-align:center;">Accès réservé</h1>
+          <p id="gateMessage" class="ds-muted" style="text-align:center;margin:0 0 16px;">Vérification des autorisations en cours…</p>
+          <div id="gateActions" class="ds-stack" style="align-items:center;"></div>
+          <div id="gateDetails" class="ds-muted" style="margin-top:12px;font-size:.85rem;text-align:center;"></div>
+        </div>
+      </div>
+    </main>
+
+    <div id="adminLayout" class="app-body" style="display:none;">
+      <aside class="sidebar" id="adminSidebar" aria-label="Navigation administration">
+        <div class="sidebar-brand">
+          <span class="brand-mark">R</span>
+          <span>Administration <small class="ds-muted" style="font-weight:600;font-size:.75rem;">Pilotage</small></span>
+        </div>
+        <nav class="sidebar-nav" id="adminNav">
+          <div class="nav-section-title">Pilotage</div>
+          <a class="nav-item active" href="/administration/tableau-de-bord" data-view="tableau-de-bord"><span class="nav-icon">📊</span> Vue générale</a>
+          <a class="nav-item" href="/administration/formations" data-view="formations"><span class="nav-icon">🎓</span> Formations</a>
+          <a class="nav-item" href="/administration/chapitres" data-view="chapitres"><span class="nav-icon">📑</span> Chapitres</a>
+          <a class="nav-item" href="/administration/apprenants" data-view="apprenants"><span class="nav-icon">👥</span> Apprenants</a>
+          <a class="nav-item" href="/administration/progression" data-view="progression"><span class="nav-icon">📈</span> Progression</a>
+          <a class="nav-item" href="/administration/statistiques" data-view="statistiques"><span class="nav-icon">📉</span> Statistiques</a>
+          <a class="nav-item" href="/administration/activite" data-view="activite"><span class="nav-icon">🕘</span> Activité</a>
+          <div class="nav-section-title">Gouvernance</div>
+          <a class="nav-item" href="/administration/securite" data-view="securite"><span class="nav-icon">🛡️</span> Sécurité</a>
+          <a class="nav-item" href="/administration/parametres" data-view="parametres"><span class="nav-icon">⚙️</span> Paramètres</a>
+        </nav>
+        <div style="padding:16px;border-top:1px solid var(--ds-border);">
+          <div class="ds-muted" style="font-size:.8rem;margin-bottom:10px;">Session administrateur protégée (serveur + MFA selon configuration).</div>
+          <button class="btn btn-secondary" id="adminLogoutBtn" style="width:100%;">Se déconnecter</button>
+        </div>
+      </aside>
+
+      <div class="main-area">
+        <header class="topbar">
+          <div class="topbar-left">
+            <button class="btn btn-ghost mobile-toggle" id="adminMenuBtn" aria-label="Menu">☰</button>
+            <div>
+              <h1 class="topbar-title" id="adminPageTitle">Vue générale</h1>
+              <p class="topbar-subtitle" id="adminPageSubtitle">Briefing de la plateforme</p>
+            </div>
+          </div>
+          <div class="topbar-right">
+            <span class="badge badge-neutral" id="adminMfaStatus">MFA: —</span>
+            <span class="user-chip"><span class="avatar" id="adminAvatar">A</span><span id="adminIdentity">Administrateur</span></span>
+          </div>
+        </header>
+
+        <main class="content" id="adminContent">
+          <div id="adminAlert" style="display:none;margin-bottom:12px;" class="alert alert-warning"></div>
+
+          <!-- Vue générale -->
+          <section class="admin-view" data-view="tableau-de-bord">
+            <div class="section">
+              <div class="section-head"><div><h2 class="section-title">Vue d’ensemble</h2><p class="section-desc">Indicateurs issus des données réellement disponibles.</p></div><button class="btn btn-secondary" id="refreshOverviewBtn">Actualiser</button></div>
+              <div class="stat-grid" id="overviewStats"></div>
+            </div>
+            <div class="section ds-grid" style="grid-template-columns:2fr 1fr;">
+              <div class="card">
+                <div class="card-header"><h3 class="card-title">Vue globale des formations</h3><a class="btn btn-ghost" href="/administration/formations" data-nav="formations">Ouvrir</a></div>
+                <div class="card-body"><div class="table-wrap"><table class="table"><thead><tr><th>Formation</th><th>Niveau</th><th>Statut</th><th>Détails</th></tr></thead><tbody id="overviewCoursesBody"></tbody></table></div></div>
+              </div>
+              <div class="card">
+                <div class="card-header"><h3 class="card-title">Activité récente</h3><a class="btn btn-ghost" href="/administration/activite" data-nav="activite">Voir tout</a></div>
+                <div class="card-body" id="overviewActivity"></div>
+              </div>
+            </div>
+            <div class="section ds-grid" style="grid-template-columns:1fr 1fr;">
+              <div class="card"><div class="card-header"><h3 class="card-title">Synthèse de la plateforme</h3></div><div class="card-body" id="overviewSynthesis"></div></div>
+              <div class="card"><div class="card-header"><h3 class="card-title">Alertes importantes</h3></div><div class="card-body" id="overviewAlerts"></div></div>
+            </div>
+          </section>
+
+          <!-- Formations -->
+          <section class="admin-view" data-view="formations" style="display:none;">
+            <div class="section-head"><div><h2 class="section-title">Formations</h2><p class="section-desc">Catalogue des cours/formations intégrés (données disponibles).</p></div></div>
+            <div class="card"><div class="card-body"><div class="table-wrap"><table class="table"><thead><tr><th>Nom</th><th>Description</th><th>Chapitres</th><th>Apprenants</th><th>Progression moy.</th><th>Statut</th><th>Dernière activité</th></tr></thead><tbody id="formationsBody"></tbody></table></div><div class="ds-muted" style="margin-top:10px;font-size:.85rem;">Les champs non disponibles dans les données actuelles sont indiqués explicitement (pas de valeurs inventées).</div></div></div>
+          </section>
+
+          <!-- Chapitres -->
+          <section class="admin-view" data-view="chapitres" style="display:none;">
+            <div class="section-head"><div><h2 class="section-title">Chapitres</h2><p class="section-desc">Vue structurée des chapitres/contenus (lecture des données disponibles).</p></div></div>
+            <div class="card"><div class="card-body" id="chapitresContent"><div class="placeholder-panel"><strong>Emplacement structuré — Chapitres.</strong><br>La gestion métier détaillée n’est pas développée dans cette phase. Les données de chapitres disponibles via le backend peuvent être consultées ici lorsqu’exposées.</div></div></div>
+          </section>
+
+          <!-- Apprenants -->
+          <section class="admin-view" data-view="apprenants" style="display:none;">
+            <div class="section-head"><div><h2 class="section-title">Apprenants</h2><p class="section-desc">Vue globale (sans exposition de données personnelles inutiles).</p></div></div>
+            <div class="card"><div class="card-body" id="apprenantsContent"></div></div>
+          </section>
+
+          <!-- Progression -->
+          <section class="admin-view" data-view="progression" style="display:none;">
+            <div class="section-head"><div><h2 class="section-title">Progression</h2><p class="section-desc">Synthèse de progression calculée sur les données existantes.</p></div></div>
+            <div class="card"><div class="card-body" id="progressionContent"></div></div>
+          </section>
+
+          <!-- Statistiques -->
+          <section class="admin-view" data-view="statistiques" style="display:none;">
+            <div class="section-head"><div><h2 class="section-title">Statistiques</h2><p class="section-desc">Indicateurs agrégés disponibles.</p></div></div>
+            <div class="card"><div class="card-body" id="statistiquesContent"></div></div>
+          </section>
+
+          <!-- Activité -->
+          <section class="admin-view" data-view="activite" style="display:none;">
+            <div class="section-head"><div><h2 class="section-title">Activité</h2><p class="section-desc">Événements et activité récente (journalisation disponible).</p></div></div>
+            <div class="card"><div class="card-body" id="activiteContent"></div></div>
+          </section>
+
+          <!-- Sécurité -->
+          <section class="admin-view" data-view="securite" style="display:none;">
+            <div class="section-head"><div><h2 class="section-title">Sécurité</h2><p class="section-desc">État des contrôles d’accès, comptes admin et événements de sécurité.</p></div></div>
+            <div class="ds-grid" style="grid-template-columns:1fr 1fr;">
+              <div class="card"><div class="card-header"><h3 class="card-title">Comptes administrateurs (audit)</h3></div><div class="card-body" id="securityAdmins"></div></div>
+              <div class="card"><div class="card-header"><h3 class="card-title">Événements / blocages</h3></div><div class="card-body" id="securityEvents"></div></div>
+            </div>
+            <div class="section" style="margin-top:16px;"><div class="card"><div class="card-header"><h3 class="card-title">Posture de sécurité (cette phase)</h3></div><div class="card-body" id="securityPosture"></div></div></div>
+          </section>
+
+          <!-- Paramètres -->
+          <section class="admin-view" data-view="parametres" style="display:none;">
+            <div class="section-head"><div><h2 class="section-title">Paramètres</h2><p class="section-desc">Configuration et informations d’administration.</p></div></div>
+            <div class="ds-grid" style="grid-template-columns:repeat(auto-fit,minmax(280px,1fr));">
+              <div class="card"><div class="card-header"><h3 class="card-title">Accès</h3></div><div class="card-body"><ul class="ds-muted" style="margin:0;padding-left:18px;line-height:1.7;"><li>Espace réservé aux comptes administrateurs autorisés.</li><li>Contrôles serveur : authentification, rôle, MFA selon configuration.</li><li>Sessions : déconnexion disponible ; expiration gérée côté authentification.</li></ul></div></div>
+              <div class="card"><div class="card-header"><h3 class="card-title">Initialisation des administrateurs</h3></div><div class="card-body"><p class="ds-muted">Procédure sécurisée (sans mot de passe dans le code) : voir <code>docs/ADMINISTRATION.md</code>. Aucun troisième administrateur ne doit être créé.</p></div></div>
+              <div class="card"><div class="card-header"><h3 class="card-title">Modules métier</h3></div><div class="card-body"><div class="placeholder-panel"><strong>Hors périmètre de cette phase.</strong><br>Les opérations métier supplémentaires non demandées ne sont pas développées ; seules la structure, les vues et les accès sont mis en place.</div></div></div>
+            </div>
+          </section>
+
+        </main>
+      </div>
+    </div>
+  </div>
+  <script src="/js/administration.js"></script>
+</body>
+</html>

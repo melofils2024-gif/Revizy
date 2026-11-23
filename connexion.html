@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Connexion — Revisy</title>
+  <meta name="robots" content="noindex, nofollow">
+  <link rel="stylesheet" href="/css/design-system.css">
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="/config.js"></script>
+  <style>
+    body.space-client { min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 24px; background: radial-gradient(1200px 600px at 10% -10%, #dbeafe 0%, var(--ds-bg) 50%); }
+    .auth-wrap { width: 100%; max-width: 520px; }
+    .auth-card { background: #fff; border: 1px solid var(--ds-border); border-radius: 20px; box-shadow: var(--ds-shadow-lg); overflow: hidden; }
+    .auth-head { padding: 28px 28px 8px; text-align: center; }
+    .brand { display: inline-flex; align-items: center; gap: 10px; font-weight: 800; font-size: 1.25rem; margin-bottom: 8px; }
+    .brand-mark { width: 40px; height: 40px; border-radius: 12px; display: inline-flex; align-items: center; justify-content: center; background: linear-gradient(135deg, var(--ds-primary-600), #8b5cf6); color: #fff; }
+    .tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 0 28px 8px; }
+    .tab { padding: 10px 12px; border: 1px solid var(--ds-border); background: var(--ds-surface-alt); border-radius: 10px; font-weight: 600; cursor: pointer; }
+    .tab.active { background: #fff; border-color: var(--ds-primary-200); color: var(--ds-primary-700); box-shadow: var(--ds-shadow-sm); }
+    .auth-body { padding: 8px 28px 28px; }
+    .field { margin-bottom: 14px; }
+    .field label { display: block; font-size: .875rem; font-weight: 600; color: var(--ds-text-muted); margin-bottom: 6px; }
+    .input, .select { width: 100%; padding: 11px 12px; border: 1px solid var(--ds-border-strong); border-radius: 10px; font: inherit; }
+    .input:focus, .select:focus { outline: none; border-color: var(--ds-primary-500); box-shadow: 0 0 0 3px rgba(59,130,246,.15); }
+    .row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    .msg { padding: 10px 12px; border-radius: 10px; font-size: .9rem; margin-bottom: 12px; display: none; }
+    .msg.show { display: block; }
+    .msg.error { background: #fee2e2; color: #991b1b; border: 1px solid #fecaca; }
+    .msg.success { background: #dcfce7; color: #166534; border: 1px solid #bbf7d0; }
+    .msg.info { background: #e0f2fe; color: #075985; border: 1px solid #bae6fd; }
+    .actions { margin-top: 6px; }
+    .btn.full { width: 100%; }
+    .links { margin-top: 14px; display: flex; flex-wrap: wrap; gap: 10px; justify-content: space-between; font-size: .9rem; }
+    .muted { color: var(--ds-text-muted); }
+    .hidden { display: none !important; }
+    .back { display: inline-flex; margin-bottom: 12px; }
+    @media (max-width: 560px) { .row { grid-template-columns: 1fr; } .auth-body, .auth-head, .tabs { padding-left: 18px; padding-right: 18px; } }
+  </style>
+</head>
+<body class="space-client">
+  <div class="auth-wrap">
+    <a class="btn btn-ghost back" href="/">← Retour au site</a>
+    <div class="auth-card">
+      <div class="auth-head">
+        <div class="brand"><span class="brand-mark">R</span> Revisy</div>
+        <h1 id="authTitle" style="margin:0 0 6px;font-size:1.5rem;">Connexion</h1>
+        <p id="authSubtitle" class="muted" style="margin:0;">Accédez à votre compte ou créez-en un nouveau.</p>
+      </div>
+      <div class="tabs" role="tablist">
+        <button type="button" class="tab active" id="tab-login" data-mode="login">Connexion</button>
+        <button type="button" class="tab" id="tab-signup" data-mode="signup">Inscription</button>
+      </div>
+      <div class="auth-body">
+        <div id="msg" class="msg"></div>
+
+        <!-- Connexion -->
+        <form id="form-login" autocomplete="on">
+          <div class="field">
+            <label for="login-email">Adresse email</label>
+            <input class="input" type="email" id="login-email" required autocomplete="email" placeholder="exemple@email.com">
+          </div>
+          <div class="field">
+            <label for="login-pass">Mot de passe</label>
+            <input class="input" type="password" id="login-pass" required autocomplete="current-password" placeholder="••••••••">
+          </div>
+          <div class="actions"><button class="btn btn-primary full" type="submit" id="btn-login">Se connecter</button></div>
+          <div class="links">
+            <a href="#" id="link-reset">Mot de passe oublié ?</a>
+            <a href="/inscription" id="link-to-signup">Créer un compte</a>
+          </div>
+        </form>
+
+        <!-- Inscription -->
+        <form id="form-signup" class="hidden" autocomplete="on">
+          <p class="muted" style="margin-top:0;font-size:.9rem;">Créez votre compte pour accéder à votre espace.</p>
+          <div class="field">
+            <label for="signup-name">Nom complet</label>
+            <input class="input" type="text" id="signup-name" required autocomplete="name" placeholder="Votre nom">
+          </div>
+          <div class="field">
+            <label for="signup-email">Adresse email</label>
+            <input class="input" type="email" id="signup-email" required autocomplete="email" placeholder="exemple@email.com">
+          </div>
+          <div class="row">
+            <div class="field">
+              <label for="signup-pass">Mot de passe</label>
+              <input class="input" type="password" id="signup-pass" required minlength="6" autocomplete="new-password" placeholder="Min. 6 caractères">
+            </div>
+            <div class="field">
+              <label for="signup-pass2">Confirmer</label>
+              <input class="input" type="password" id="signup-pass2" required minlength="6" autocomplete="new-password" placeholder="Confirmer">
+            </div>
+          </div>
+          <div class="row">
+            <div class="field">
+              <label for="signup-pays">Pays</label>
+              <select class="select" id="signup-pays"></select>
+            </div>
+            <div class="field">
+              <label for="signup-classe">Classe / Niveau</label>
+              <select class="select" id="signup-classe">
+                <option value="3ème">3ème (Brevet)</option>
+                <option value="2nde">2nde</option>
+                <option value="1ère">1ère</option>
+                <option value="Terminale" selected>Terminale (BAC)</option>
+              </select>
+            </div>
+          </div>
+          <div class="field" id="serie-wrap">
+            <label for="signup-serie">Série</label>
+            <select class="select" id="signup-serie">
+              <option value="A">A</option>
+              <option value="B">B</option>
+              <option value="C" selected>C</option>
+              <option value="D">D</option>
+              <option value="G">G</option>
+            </select>
+          </div>
+          <div class="actions"><button class="btn btn-primary full" type="submit" id="btn-signup">Créer mon compte</button></div>
+          <div class="links"><span class="muted">Déjà inscrit ? <a href="/connexion" id="link-to-login">Se connecter</a></span></div>
+        </form>
+
+        <!-- Réinitialisation -->
+        <form id="form-reset" class="hidden">
+          <p class="muted" style="margin-top:0;font-size:.9rem;">Saisissez votre adresse email pour recevoir un lien de réinitialisation.</p>
+          <div class="field">
+            <label for="reset-email">Adresse email</label>
+            <input class="input" type="email" id="reset-email" required autocomplete="email" placeholder="exemple@email.com">
+          </div>
+          <div class="actions"><button class="btn btn-primary full" type="submit" id="btn-reset">Envoyer le lien</button></div>
+          <div class="links"><a href="/connexion" id="link-back-login">← Retour à la connexion</a></div>
+        </form>
+
+      </div>
+    </div>
+    <p class="muted" style="text-align:center;margin-top:14px;font-size:.85rem;">Vos données sont protégées conformément à notre politique de confidentialité.</p>
+  </div>
+
+  <script src="/js/connexion-client.js"></script>
+</body>
+</html>

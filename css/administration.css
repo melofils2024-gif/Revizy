@@ -1,0 +1,13 @@
+.admin-gate { min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 24px; background: radial-gradient(1200px 600px at 10% -10%, #e2e8f0 0%, var(--ds-bg) 50%); }
+.admin-gate-card { width: 100%; max-width: 520px; }
+.space-admin .topbar { background: rgba(248,250,252,.92); }
+.space-admin .card { box-shadow: var(--ds-shadow-sm); }
+.kv-list { display: grid; gap: 8px; }
+.kv { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-bottom: 1px dashed var(--ds-border); font-size: .9rem; }
+.kv:last-child { border-bottom: 0; }
+.kv .k { color: var(--ds-text-muted); }
+.kv .v { font-weight: 600; text-align: right; }
+.event-list { display: flex; flex-direction: column; gap: 10px; }
+.event-item { padding: 10px 12px; border: 1px solid var(--ds-border); border-radius: var(--ds-radius-sm); background: #fff; }
+.event-item .meta { color: var(--ds-text-muted); font-size: .8rem; margin-top: 2px; }
+.admin-view .section { margin-bottom: 20px; }
