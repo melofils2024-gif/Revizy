@@ -7153,6 +7153,10 @@ function epreuveMatieresDisponibles() {
     brevet.forEach(m => ajouter(m && m.name));
   } catch (e) { /* programme indisponible : on garde le catalogue */ }
   (etatEpreuves.catalogue || []).forEach(e => ajouter(e.matiere));
+  // Les épreuves types arrivent par page : leurs facettes complètent la liste
+  // pour que les menus restent complets même avec 24 documents chargés.
+  ((etatEpreuves.facettes && etatEpreuves.facettes.matieres) || []).forEach(ajouter);
+  (etatEpreuves.types || []).forEach(e => ajouter(e.matiere));
   return Array.from(liste.values()).sort((a, b) => a.localeCompare(b, 'fr'));
 }
 
@@ -7165,6 +7169,8 @@ function epreuveMatieresDisponibles() {
 function epreuveClassesDisponibles() {
   const liste = new Set(['3e', 'Tle']);
   (etatEpreuves.catalogue || []).forEach(e => { if (e.classe) liste.add(e.classe); });
+  ((etatEpreuves.facettes && etatEpreuves.facettes.classes) || []).forEach(c => liste.add(c));
+  (etatEpreuves.types || []).forEach(e => { if (e.classe) liste.add(e.classe); });
   return Array.from(liste);
 }
 
@@ -7172,6 +7178,8 @@ function epreuveClassesDisponibles() {
 function epreuveSeriesDisponibles() {
   const liste = new Set(['A', 'B', 'C', 'D', 'G']);
   (etatEpreuves.catalogue || []).forEach(e => { if (e.serie) liste.add(e.serie); });
+  ((etatEpreuves.facettes && etatEpreuves.facettes.series) || []).forEach(x => liste.add(x));
+  (etatEpreuves.types || []).forEach(e => { if (e.serie) liste.add(e.serie); });
   return Array.from(liste);
 }
 
@@ -7211,6 +7219,8 @@ function epreuveAnneesDisponibles() {
   const actuelle = new Date().getFullYear() + 1;
   for (let an = actuelle; an >= 2000; an--) liste.add(String(an));
   (etatEpreuves.catalogue || []).forEach(e => { if (e.annee) liste.add(String(e.annee)); });
+  ((etatEpreuves.facettes && etatEpreuves.facettes.annees) || []).forEach(a => liste.add(String(a)));
+  (etatEpreuves.types || []).forEach(e => { if (e.annee) liste.add(String(e.annee)); });
   return Array.from(liste);
 }
 
@@ -7235,6 +7245,11 @@ function initSelecteursEpreuves() {
 // peut donc être lu depuis appliquerPays() sans risque.
 var epreuvesChargees = false;
 
+// Pagination du catalogue : le serveur renvoie 24 documents par page et on
+// plafonne ce qui est rendu dans la page à 96 cartes.
+const EPREUVES_PAGE_TAILLE = 24;
+const EPREUVES_AFFICHAGE_MAX = 96;
+
 const etatEpreuves = {
   catalogue: [],
   matieres: [],
@@ -7242,7 +7257,17 @@ const etatEpreuves = {
   classes: [],
   series: [],
   filtres: { pays: '', niveau: '', matiere: '', annee: '', type: '', classe: '', serie: '' },
-  chargement: false
+  chargement: false,
+  // Page courante d'épreuves types (déjà filtrée par le serveur).
+  types: [],
+  typesTotal: 0,
+  typesPage: 1,
+  typesPages: 1,
+  typesLimite: EPREUVES_PAGE_TAILLE,
+  typesChargement: false,
+  // Nombre de cartes réellement rendues (bouton « Afficher plus »).
+  affichage: EPREUVES_PAGE_TAILLE,
+  facettes: { matieres: [], annees: [], classes: [], series: [] }
 };
 
 /**
@@ -7279,6 +7304,74 @@ function epreuveFiltree() {
     if (f.serie && e.serie && e.serie !== f.serie) return false;
     return true;
   });
+}
+
+/** Paramètres envoyés au serveur pour une page d'épreuves types. */
+function parametresEpreuves(page) {
+  const f = etatEpreuves.filtres;
+  const params = new URLSearchParams();
+  if (f.pays) params.set('pays', f.pays);
+  if (f.niveau) params.set('niveau', f.niveau);
+  if (f.classe) params.set('classe', f.classe);
+  if (f.serie) params.set('serie', f.serie);
+  if (f.matiere) params.set('matiere', f.matiere);
+  if (f.annee) params.set('annee', f.annee);
+  if (f.type) params.set('type', f.type);
+  params.set('page', String(Math.max(1, Number(page) || 1)));
+  params.set('limite', String(EPREUVES_PAGE_TAILLE));
+  return params;
+}
+
+/**
+ * Épreuves à rendre : celles de la base (filtrées côté client) puis la ou les
+ * pages d'épreuves types déjà téléchargées (filtrées côté serveur), sans
+ * doublon et sans dépasser le plafond d'affichage.
+ */
+function epreuvesAffichees() {
+  const base = epreuveFiltree();
+  const types = etatEpreuves.types || [];
+  const vus = new Set(base.map(e => String(e && e.id)));
+  const liste = base.slice();
+  types.forEach(e => {
+    if (!e || !e.id) return;
+    const id = String(e.id);
+    if (vus.has(id)) return;
+    vus.add(id);
+    liste.push(e);
+  });
+  const max = Math.min(
+    Math.max(EPREUVES_PAGE_TAILLE, Number(etatEpreuves.affichage) || EPREUVES_PAGE_TAILLE),
+    EPREUVES_AFFICHAGE_MAX
+  );
+  const total = base.length + (Number(etatEpreuves.typesTotal) || types.length);
+  return { liste: liste.slice(0, max), total };
+}
+
+/** « Afficher 24 de plus » : révèle la suite, ou charge la page suivante. */
+async function voirPlusEpreuves() {
+  // Plafond atteint : on n'en ajoute pas plus (96 cartes maximum dans la page).
+  if (etatEpreuves.affichage >= EPREUVES_AFFICHAGE_MAX) return;
+  const chargees = (etatEpreuves.types || []).length;
+  const prochainMax = Math.min(etatEpreuves.affichage + EPREUVES_PAGE_TAILLE, EPREUVES_AFFICHAGE_MAX);
+  const reste = (Number(etatEpreuves.typesTotal) || chargees) - chargees;
+  if (prochainMax > chargees && reste > 0 && etatEpreuves.typesPage < etatEpreuves.typesPages) {
+    await chargerEpreuvesTypes(etatEpreuves.typesPage + 1);
+  }
+  etatEpreuves.affichage = prochainMax;
+  renderEpreuves();
+}
+
+/** Recharge les épreuves types pour les filtres courants, puis redessine. */
+let minuteurRafraichirEpreuves = null;
+function rafraichirEpreuves() {
+  if (minuteurRafraichirEpreuves) clearTimeout(minuteurRafraichirEpreuves);
+  minuteurRafraichirEpreuves = setTimeout(async () => {
+    minuteurRafraichirEpreuves = null;
+    etatEpreuves.affichage = EPREUVES_PAGE_TAILLE;
+    await chargerEpreuvesTypes(1);
+    renderEpreuves();
+    if (typeof renderSourcesEpreuves === 'function') renderSourcesEpreuves();
+  }, 180);
 }
 
 /**
@@ -7350,52 +7443,64 @@ async function loadEpreuves() {
   const f = etatEpreuves.filtres;
   remplirPaysSelecteurEpreuves();
   remplirNiveauEpreuves();
-  // Le catalogue est chargé pour le pays affiché dans le sélecteur (par
-  // défaut le pays de l'élève). Les autres filtres sont appliqués côté
-  // élève, instantanément.
+
   const selPays = document.getElementById('epreuvePays');
   f.pays = (selPays && selPays.value) || PAYS_ACTIF || f.pays;
+
+  // Filtres par défaut calculés AVANT tout appel réseau : la première page
+  // demandée au serveur est déjà celle de l'élève (sa classe, sa série).
+  if (!f.niveau) f.niveau = studentClassInfo().niveau || '';
+  if (!f.classe) {
+    const classeEleve = classeEpreuveDuProfil();
+    if (classeEleve) f.classe = classeEleve;
+  }
+  // Cohérence examen / classe : un élève de 3e ne doit jamais interroger
+  // « classe=3e » ET « niveau=bac » (cette combinaison ne renvoie rien).
+  if (f.classe === '3e') { f.niveau = 'brevet'; f.serie = ''; }
+  else if (f.classe === 'Tle') f.niveau = 'bac';
+  if (!f.serie) {
+    const serieEleve = serieEpreuvePourNiveau(f.niveau);
+    if (serieEleve) f.serie = serieEleve;
+  }
+
   const params = new URLSearchParams();
   if (f.pays) params.set('pays', f.pays);
+  params.set('limite', String(EPREUVES_PAGE_TAILLE));
 
   etatEpreuves.chargement = true;
   conteneur.innerHTML = '<p class="text-muted" style="padding:14px 0;">Chargement des épreuves…</p>';
   try {
     const token = await getAccessToken();
     const headers = token ? { Authorization: `Bearer ${token}` } : {};
-    const reponse = await fetch(`${API_BASE_URL}/epreuves?${params.toString()}`, { headers });
-    const data = await reponse.json().catch(() => ({}));
-    if (!reponse.ok || !data.success) throw new Error(data.error || 'Chargement impossible');
-    etatEpreuves.catalogue = Array.isArray(data.epreuves) ? data.epreuves : [];
-    // « base » ou « epreuves-types » (repli sur les documents du dépôt) :
-    // sert à ne pas afficher deux fois la même liste.
-    etatEpreuves.source = data.source || 'base';
-    etatEpreuves.matieres = Array.isArray(data.matieres) ? data.matieres : [];
-    etatEpreuves.annees = Array.isArray(data.annees) ? data.annees : [];
-    etatEpreuves.classes = Array.isArray(data.classes) ? data.classes : [];
-    etatEpreuves.series = Array.isArray(data.series) ? data.series : [];
-    f.matiere = remplirSelectEpreuves('epreuveMatiere', epreuveMatieresDisponibles(), T('epreuves.matiereToutes'), f.matiere);
-    f.annee = remplirSelectEpreuves('epreuveAnnee', epreuveAnneesDisponibles(), T('epreuves.anneesToutes'), f.annee);
-    // La classe ET la série de l'élève sont sélectionnées par défaut :
-    // à l'arrivée, il voit directement les épreuves de SA classe et de
-    // SA série, comme en salle d'examen. Les menus restent modifiables
-    // pour consulter les autres séries.
-    const classesDispo = epreuveClassesDisponibles();
-    const classeEleve = classeEpreuveDuProfil();
-    if (!f.classe && classeEleve && classesDispo.includes(classeEleve)) f.classe = classeEleve;
-    f.classe = remplirSelectEpreuves('epreuveClasse', classesDispo, T('epreuves.classesToutes'), f.classe);
 
-    const seriesDispo = epreuveSeriesDisponibles();
-    const serieEleve = serieEpreuvePourNiveau(f.niveau || studentClassInfo().niveau);
-    if (!f.serie && serieEleve && seriesDispo.includes(serieEleve)) f.serie = serieEleve;
-    f.serie = remplirSelectEpreuves('epreuveSerie', seriesDispo, T('epreuves.seriesToutes'), f.serie);
-    epreuvesChargees = true;
-    // Les épreuves types (documents originaux du dépôt) sont fusionnées
-    // DANS le catalogue : elles passent ainsi par les mêmes filtres de
-    // classe / série / matière que les épreuves en base, au lieu d'être
-    // affichées à part et sans filtrage.
-    await chargerEpreuvesTypes();
+    // Les deux sources partent en même temps : la page d'épreuves types
+    // (quelques kilo-octets) s'affiche tout de suite, le catalogue de la
+    // base complète ensuite. Avant, on attendait la base (~3 s) pour rien.
+    const promesseBase = fetch(`${API_BASE_URL}/epreuves?${params.toString()}`, { headers })
+      .then(r => r.json().catch(() => ({})))
+      .catch(() => ({}));
+
+    await chargerEpreuvesTypes(1);
+    syncSelectsEpreuves();
     renderEpreuves();
+
+    const data = await promesseBase;
+    if (data && data.success) {
+      // « base » ou « epreuves-types » (repli sur les documents du dépôt).
+      // Dans le second cas le serveur renvoie déjà la première page d'épreuves
+      // types : on ne la garde pas en double.
+      etatEpreuves.source = data.source || 'base';
+      etatEpreuves.catalogue = (etatEpreuves.source === 'epreuves-types')
+        ? []
+        : (Array.isArray(data.epreuves) ? data.epreuves : []);
+      etatEpreuves.matieres = Array.isArray(data.matieres) ? data.matieres : [];
+      etatEpreuves.annees = Array.isArray(data.annees) ? data.annees : [];
+      etatEpreuves.classes = Array.isArray(data.classes) ? data.classes : [];
+      etatEpreuves.series = Array.isArray(data.series) ? data.series : [];
+      syncSelectsEpreuves();
+      renderEpreuves();
+    }
+    epreuvesChargees = true;
     renderSourcesEpreuves();
   } catch (e) {
     conteneur.innerHTML = `<p class="text-muted" style="padding:14px 0;">${escapeStr(e.message || 'Épreuves indisponibles')}</p>`;
@@ -7404,34 +7509,42 @@ async function loadEpreuves() {
   }
 }
 
+/** Remet les menus de filtres en phase avec l'état courant. */
+function syncSelectsEpreuves() {
+  const f = etatEpreuves.filtres;
+  f.matiere = remplirSelectEpreuves('epreuveMatiere', epreuveMatieresDisponibles(), T('epreuves.matiereToutes'), f.matiere);
+  f.annee = remplirSelectEpreuves('epreuveAnnee', epreuveAnneesDisponibles(), T('epreuves.anneesToutes'), f.annee);
+  f.classe = remplirSelectEpreuves('epreuveClasse', epreuveClassesDisponibles(), T('epreuves.classesToutes'), f.classe);
+  f.serie = remplirSelectEpreuves('epreuveSerie', epreuveSeriesDisponibles(), T('epreuves.seriesToutes'), f.serie);
+}
+
 /**
  * Épreuves types Revisy : documents écrits par nos soins, téléchargés
  * directement depuis le site (PDF ou Word). Servis par le serveur sans
  * passer par la base de données.
  */
-async function chargerEpreuvesTypes() {
-  // Les épreuves types sont des documents originaux versionnés dans le
-  // dépôt (epreuves/types/). On les AJOUTE au catalogue courant : elles
-  // passent ainsi par les mêmes filtres que les épreuves en base (classe,
-  // série, matière, année), au lieu d'être affichées à part et sans filtre.
+async function chargerEpreuvesTypes(page) {
+  // Les épreuves types (documents originaux du dépôt) sont paginées : le
+  // catalogue en compte des milliers, on n'en télécharge que 24 à la fois,
+  // et le serveur applique déjà les filtres classe / série / matière / année.
   const conteneur = document.getElementById('epreuvesTypesListe');
   if (conteneur) conteneur.innerHTML = '';
+  const pageDemandee = Math.max(1, Number(page) || 1);
+  if (pageDemandee === 1) {
+    etatEpreuves.types = [];
+    etatEpreuves.affichage = EPREUVES_PAGE_TAILLE;
+  }
+  etatEpreuves.typesChargement = true;
   try {
-    const reponse = await fetch(`${API_BASE_URL}/epreuves-types`);
+    const reponse = await fetch(`${API_BASE_URL}/epreuves-types?${parametresEpreuves(pageDemandee).toString()}`);
     const data = await reponse.json().catch(() => ({}));
     if (!reponse.ok || !data.success) return;
     const liste = Array.isArray(data.epreuves) ? data.epreuves : [];
-    if (!liste.length) return;
 
-    const dejaPresents = new Set(etatEpreuves.catalogue.map(e => String((e && e.id) || '')));
-    liste.forEach(doc => {
-      if (!doc || !doc.id) return;
-      const id = 'type:' + doc.id;
-      if (dejaPresents.has(id)) return;
-      dejaPresents.add(id);
+    const enrichies = liste.filter(doc => doc && doc.id).map(doc => {
       const formats = Array.isArray(doc.formats) ? doc.formats : [];
-      etatEpreuves.catalogue.push(Object.assign({}, doc, {
-        id,
+      return Object.assign({}, doc, {
+        id: 'type:' + doc.id,
         isFree: true,
         price: 0,
         accessible: true,
@@ -7440,10 +7553,32 @@ async function chargerEpreuvesTypes() {
         telechargementDirect: true,
         formats,
         formatLabel: formats.map(f => String((f && f.format) || '').toUpperCase()).filter(Boolean).join(' / ')
-      }));
+      });
     });
+
+    if (pageDemandee === 1) {
+      etatEpreuves.types = enrichies;
+    } else {
+      // Le catalogue peut bouger entre deux pages : on ignore les doublons.
+      const connus = new Set((etatEpreuves.types || []).map(e => String(e.id)));
+      enrichies.forEach(e => { if (!connus.has(String(e.id))) { connus.add(String(e.id)); etatEpreuves.types.push(e); } });
+    }
+
+    etatEpreuves.typesTotal = Number.isFinite(Number(data.total)) ? Number(data.total) : etatEpreuves.types.length;
+    etatEpreuves.typesPage = Number(data.page) || pageDemandee;
+    etatEpreuves.typesPages = Number(data.pages) || 1;
+    etatEpreuves.typesLimite = Number(data.limite) || EPREUVES_PAGE_TAILLE;
+    // Facettes : les menus restent complets malgré la pagination.
+    etatEpreuves.facettes = {
+      matieres: Array.isArray(data.matieres) ? data.matieres : [],
+      annees: Array.isArray(data.annees) ? data.annees : [],
+      classes: Array.isArray(data.classes) ? data.classes : [],
+      series: Array.isArray(data.series) ? data.series : []
+    };
   } catch (e) {
-    // Documents locaux indisponibles : le catalogue de la base reste affiché.
+    // Documents indisponibles : le catalogue de la base reste affiché.
+  } finally {
+    etatEpreuves.typesChargement = false;
   }
 }
 
@@ -7457,7 +7592,7 @@ async function chargerEpreuvesTypes() {
  */
 function renderSourcesEpreuves() {
     const conteneur = document.getElementById('sourcesEpreuvesListe');
-    if (!contenur) return;
+    if (!conteneur) return;
     const sourcesDispo = ((typeof CONTEXTES !== 'undefined' && CONTEXTES && CONTEXTES.SOURCES_EPREUVES) || [])
       .filter(s => s && s.nom && s.url && s.statut !== 'injoignable');
     const paysEleve = ((typeof etatEpreuves !== 'undefined' && etatEpreuves && etatEpreuves.filtres && etatEpreuves.filtres.pays) || (typeof PAYS_ACTIF !== 'undefined' && PAYS_ACTIF) || 'BJ');
@@ -7544,7 +7679,7 @@ function renderSourcesEpreuves() {
     if (!zone) return;
 
   const f = etatEpreuves.filtres;
-  const nombre = epreuveFiltree().length;
+  const nombre = epreuveFiltree().length + (Number(etatEpreuves.typesTotal) || (etatEpreuves.types || []).length);
   const classeEleve = classeEpreuveDuProfil();
   const cible = [f.classe, f.serie].filter(Boolean).join(' · ');
   const surSaClasse = Boolean(f.classe) && f.classe === classeEleve;
@@ -7579,7 +7714,7 @@ function afficherToutesLesEpreuves() {
   if (classe) classe.value = '';
   const serie = document.getElementById('epreuveSerie');
   if (serie) serie.value = '';
-  renderEpreuves();
+  rafraichirEpreuves();
 }
 
 function renderEpreuves() {
@@ -7587,7 +7722,7 @@ function renderEpreuves() {
   const conteneur = document.getElementById('epreuvesListe');
   if (!conteneur) return;
 
-  const liste = epreuveFiltree();
+  const { liste, total } = epreuvesAffichees();
   if (!liste.length) {
     conteneur.innerHTML = `<p class="text-muted" style="padding:18px 0;">${escapeStr(T('epreuves.aucune'))}</p>`;
     return;
@@ -7658,6 +7793,24 @@ function renderEpreuves() {
         <div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap;">${action}</div>
       </div>`;
   }).join('');
+
+  // Pagination visible : jamais des milliers de cartes d'un coup.
+  const reste = total - liste.length;
+  const plafondAtteint = liste.length >= EPREUVES_AFFICHAGE_MAX;
+  if (plafondAtteint && reste > 0) {
+    conteneur.insertAdjacentHTML('beforeend', `
+      <p class="text-muted" style="text-align:center;padding:16px 0;font-size:.85rem;">
+        ${liste.length} épreuves affichées sur ${total} — affinez la matière, l'année ou la classe pour cibler ta révision.
+      </p>`);
+  } else if (reste > 0) {
+    conteneur.insertAdjacentHTML('beforeend', `
+      <div style="display:flex;flex-direction:column;align-items:center;gap:6px;padding:16px 0;">
+        <button class="btn btn-secondary" onclick="voirPlusEpreuves()">
+          Afficher ${Math.min(EPREUVES_PAGE_TAILLE, reste)} épreuves de plus
+        </button>
+        <span style="font-size:.8rem;color:#64748b;">${liste.length} affichées sur ${total}</span>
+      </div>`);
+  }
 }
 
 /**
@@ -7799,7 +7952,8 @@ function onEpreuveFiltreChange() {
     f.serie = (cibleSerie && seriesDispo.includes(cibleSerie)) ? cibleSerie : '';
     if (serie) serie.value = f.serie;
   }
-  renderEpreuves();
+  // Les épreuves types sont filtrées par le serveur : nouveau chargement.
+  rafraichirEpreuves();
 }
 
 /**
@@ -8698,7 +8852,13 @@ function studentClassInfo() {
   const local = lireProfilLocal() || {};
   const classe = profile.classe || state.userClasse || (state.user && state.user.classe) || local.classe || '';
   const serie = (profile.serie || state.userSerie || (state.user && state.user.serie) || local.serie || '').toUpperCase();
-  const niveau = classe ? (classe === '3ème' ? 'brevet' : 'bac') : (state.currentNiveau || 'bac');
+  // Les profils enregistrent « 3ème », « 3e » ou « 3eme » selon leur origine :
+  // ne reconnaître que « 3ème » classait un élève de 3e en « bac », et les
+  // filtres d'épreuves (classe 3e + niveau bac) ne renvoyaient plus rien.
+  const cleClasse = String(classe || '').trim().toLowerCase()
+    .normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, '');
+  const estTroisieme = cleClasse === '3e' || cleClasse === '3eme' || cleClasse === '3ieme' || cleClasse === 'troisieme';
+  const niveau = classe ? (estTroisieme ? 'brevet' : 'bac') : (state.currentNiveau || 'bac');
   return { classe, serie, niveau };
 }
 

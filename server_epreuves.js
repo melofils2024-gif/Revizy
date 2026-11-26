@@ -690,7 +690,12 @@ function listerEpreuvesTypes() {
  *
  * @param {object} filtres {pays, niveau, classe, serie, annee, matiere, type}
  */
-function listerEpreuvesTypesPubliques(filtres = {}) {
+/**
+ * Filtre le catalogue des épreuves types (sans pagination).
+ * Séparé de la pagination pour pouvoir calculer les totaux et les facettes
+ * (matières, années, classes, séries) sur l'ensemble filtré, pas sur la page.
+ */
+function filtrerEpreuvesTypesPubliques(filtres = {}) {
   const f = filtres || {};
   return listerEpreuvesTypes()
     .filter(doc => {
@@ -729,6 +734,63 @@ function listerEpreuvesTypesPubliques(filtres = {}) {
       telechargementDirect: true,
       formats: Array.isArray(doc.formats) ? doc.formats : []
     }));
+}
+
+/** Compatibilité : ancien nom, résultat complet non paginé. */
+function listerEpreuvesTypesPubliques(filtres = {}) {
+  return filtrerEpreuvesTypesPubliques(filtres);
+}
+
+// Pagination : une page raisonnable par défaut, plafonnée pour qu'un client ne
+// puisse pas redemander 20 000 documents d'un coup (c'était 59 Mo de JSON).
+const LIMITE_TYPES_DEFAUT = 24;
+const LIMITE_TYPES_MAX = 60;
+
+/** Normalise {page, limite} reçus du client. */
+function normaliserPaginationP(pagination = {}) {
+  const limiteDemandee = Number(pagination.limite);
+  const pageDemandee = Number(pagination.page);
+  const limite = Number.isFinite(limiteDemandee) && limiteDemandee > 0
+    ? Math.min(Math.floor(limiteDemandee), LIMITE_TYPES_MAX)
+    : LIMITE_TYPES_DEFAUT;
+  const page = Number.isFinite(pageDemandee) && pageDemandee > 0 ? Math.floor(pageDemandee) : 1;
+  return { page, limite };
+};
+
+/** Valeurs distinctes utilisables dans les menus de filtres. */
+function facettesEpreuvesTypes(liste) {
+  const uniques = (valeurs) => Array.from(new Set(valeurs.filter(Boolean))).sort();
+  return {
+    matieres: uniques(liste.map(e => e.matiere)),
+    annees: Array.from(new Set(liste.map(e => e.annee).filter(Boolean))).sort((a, b) => b - a),
+    classes: uniques(liste.map(e => e.classe)),
+    series: uniques(liste.map(e => e.serie))
+  };
+}
+
+/**
+ * Épreuves types filtrées ET paginées : la réponse reste petite (24 documents
+ * par défaut, 60 au maximum) quel que soit le nombre de documents au catalogue.
+ *
+ * @param {object} filtres {pays, niveau, classe, serie, matiere, annee, type}
+ * @param {object} pagination {page, limite}
+ * @returns {{epreuves: Array, total: number, page: number, pages: number,
+ *            limite: number, facettes: object}}
+ */
+function listerEpreuvesTypesPagines(filtres = {}, pagination = {}) {
+  const tous = filtrerEpreuvesTypesPubliques(filtres);
+  const { page, limite } = normaliserPaginationP(pagination);
+  const pages = Math.max(1, Math.ceil(tous.length / limite));
+  const pageSure = Math.min(Math.max(1, page), pages);
+  const debut = (pageSure - 1) * limite;
+  return {
+    epreuves: tous.slice(debut, debut + limite),
+    total: tous.length,
+    page: pageSure,
+    pages,
+    limite,
+    facettes: facettesEpreuvesTypes(tous)
+  };
 }
 
 /**
@@ -791,6 +853,11 @@ module.exports = {
   catalogueEpreuvesTypes,
   listerEpreuvesTypes,
   listerEpreuvesTypesPubliques,
+  filtrerEpreuvesTypesPubliques,
+  listerEpreuvesTypesPagines,
+  facettesEpreuvesTypes,
+  LIMITE_TYPES_DEFAUT,
+  LIMITE_TYPES_MAX,
   trouverEpreuveType,
   servirEpreuveType,
   chargerContenuEpreuve,

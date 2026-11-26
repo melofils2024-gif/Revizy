@@ -3861,9 +3861,52 @@ async function handleGetChaptersForStudent(req, res) {
 // Ces sujets sont écrits par nous (document original) : l'élève peut les
 // télécharger librement. Le serveur ne sert que les fichiers listés dans
 // epreuves/types/catalogue.json (liste blanche).
+/**
+ * GET /v1/epreuves-types?classe=3e&serie=C&matiere=…&annee=…&type=…&page=1&limite=24
+ *
+ * Le catalogue compte des milliers de documents : sans filtres ni pagination,
+ * la réponse pesait 59 Mo. On filtre et on pagine côté serveur (24 documents
+ * par défaut, 60 au maximum), avec le total et les facettes des menus.
+ */
 function handleListerEpreuvesTypes(req, res) {
   try {
-    sendJson(res, 200, { success: true, epreuves: epreuves.listerEpreuvesTypes() });
+    const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
+    const lire = (nom, max) => sanitizeString(url.searchParams.get(nom) || '', max);
+    const filtres = {
+      pays: lire('pays', 3).toUpperCase(),
+      niveau: lire('niveau', 10).toLowerCase(),
+      classe: lire('classe', 10),
+      serie: lire('serie', 10),
+      matiere: lire('matiere', 60),
+      type: lire('type', 10),
+      annee: lire('annee', 4)
+    };
+    if (filtres.pays && !validatePaysCode(filtres.pays)) {
+      sendJson(res, 400, { success: false, error: 'code pays invalide' });
+      return;
+    }
+    if (filtres.niveau && !validateNiveau(filtres.niveau)) {
+      sendJson(res, 400, { success: false, error: 'niveau invalide (bac ou brevet)' });
+      return;
+    }
+
+    const resultat = epreuves.listerEpreuvesTypesPagines(filtres, {
+      page: url.searchParams.get('page'),
+      limite: url.searchParams.get('limite')
+    });
+
+    sendJson(res, 200, {
+      success: true,
+      epreuves: resultat.epreuves,
+      total: resultat.total,
+      page: resultat.page,
+      pages: resultat.pages,
+      limite: resultat.limite,
+      matieres: resultat.facettes.matieres,
+      annees: resultat.facettes.annees,
+      classes: resultat.facettes.classes,
+      series: resultat.facettes.series
+    });
   } catch (error) {
     console.error('handleListerEpreuvesTypes error:', error);
     sendJson(res, 500, { success: false, error: 'Erreur interne du serveur' });
@@ -3877,6 +3920,20 @@ function handleTelechargerEpreuveType(req, res, nomFichier) {
     console.error('handleTelechargerEpreuveType error:', error);
     sendJson(res, 500, { success: false, error: 'Erreur interne du serveur' });
   }
+}
+
+// Mémoire courte du catalogue base : quand la table « epreuves » est absente
+// ou vide, la requête PostgREST mettait ~10 s à échouer à CHAQUE chargement de
+// l'onglet. On garde le résultat 30 s (y compris « vide ») et on borne l'appel.
+const cacheCatalogueEpreuves = new Map();
+const CACHE_EPREUVES_MS = 30 * 1000;
+const DELAI_MAX_BASE_EPREUVES_MS = 3000;
+
+function avecDelaiMaximum(promesse, ms, repli) {
+  return Promise.race([
+    promesse.catch(() => repli),
+    new Promise(resolve => setTimeout(() => resolve(repli), ms))
+  ]);
 }
 
 // ── Épreuves : catalogue public (sujets gratuits, corrigés payants) ──
@@ -3901,7 +3958,23 @@ async function handleGetEpreuves(req, res) {  try {
     }
 
     const entitlements = await getEntitlements(req);
-    const rows = await epreuves.listerEpreuves(filtres, { restGet: payments.supabaseRestGet });
+
+    // Catalogue base : cache 30 s + délai maximal, sinon la requête en échec
+    // (table absente) bloquait l'onglet une dizaine de secondes.
+    const cleCache = JSON.stringify(filtres);
+    const enCache = cacheCatalogueEpreuves.get(cleCache);
+    let rows;
+    if (enCache && Date.now() - enCache.moment < CACHE_EPREUVES_MS) {
+      rows = enCache.rows;
+    } else {
+      rows = await avecDelaiMaximum(
+        epreuves.listerEpreuves(filtres, { restGet: payments.supabaseRestGet }),
+        DELAI_MAX_BASE_EPREUVES_MS,
+        []
+      );
+      if (!Array.isArray(rows)) rows = [];
+      cacheCatalogueEpreuves.set(cleCache, { moment: Date.now(), rows });
+    }
 
     // Les corrections (solution rédigée) sont jointes à part : elles ne sont
     // exposées qu'aux élèves qui ont les droits.
@@ -3913,23 +3986,45 @@ async function handleGetEpreuves(req, res) {  try {
     // les épreuves types — des documents originaux versionnés dans le dépôt.
     // L'onglet Épreuves de l'élève n'est ainsi jamais vide.
     let source = 'base';
+    // Pagination de la réponse : le front demande 24 documents à la fois.
+    let total = catalogue.length;
+    let page = 1;
+    let pages = 1;
+    let limite = catalogue.length;
+    let facettes = null;
+
     if (!catalogue.length) {
-      const repli = epreuves.listerEpreuvesTypesPubliques(filtres);
-      if (repli.length) {
-        catalogue.push(...repli);
+      // Repli sur les épreuves types, lui aussi filtré et paginé : une page
+      // suffit à l'élève, le reste arrive au clic sur « Voir plus ».
+      const repli = epreuves.listerEpreuvesTypesPagines(filtres, {
+        page: url.searchParams.get('page'),
+        limite: url.searchParams.get('limite')
+      });
+      if (repli.total) {
+        catalogue.push(...repli.epreuves);
         source = 'epreuves-types';
+        total = repli.total;
+        page = repli.page;
+        pages = repli.pages;
+        limite = repli.limite;
+        facettes = repli.facettes;
       }
     }
 
     // Les listes disponibles (pour les filtres du front).
-    const matieres = Array.from(new Set(catalogue.map(e => e.matiere))).sort();
-    const annees = Array.from(new Set(catalogue.map(e => e.annee).filter(Boolean))).sort((a, b) => b - a);
-    const classes = Array.from(new Set(catalogue.map(e => e.classe).filter(Boolean))).sort();
-    const series = Array.from(new Set(catalogue.map(e => e.serie).filter(Boolean))).sort();
+    const matieres = facettes ? facettes.matieres : Array.from(new Set(catalogue.map(e => e.matiere))).sort();
+    const annees = facettes ? facettes.annees : Array.from(new Set(catalogue.map(e => e.annee).filter(Boolean))).sort((a, b) => b - a);
+    const classes = facettes ? facettes.classes : Array.from(new Set(catalogue.map(e => e.classe).filter(Boolean))).sort();
+    const series = facettes ? facettes.series : Array.from(new Set(catalogue.map(e => e.serie).filter(Boolean))).sort();
 
     sendJson(res, 200, {
       success: true,
       epreuves: catalogue,
+      // Pagination : total AVANT découpe, page courante et nombre de pages.
+      total,
+      page,
+      pages,
+      limite,
       // « base » : la campagne vient de la base. « epreuves-types » : c'est le
       // repli sur les documents originaux du dépôt (la base est vide ou pas
       // encore migrée). Le front s'en sert pour ne pas montrer deux fois la
