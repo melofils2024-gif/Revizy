@@ -3986,30 +3986,20 @@ async function handleGetEpreuves(req, res) {  try {
     // les épreuves types — des documents originaux versionnés dans le dépôt.
     // L'onglet Épreuves de l'élève n'est ainsi jamais vide.
     let source = 'base';
-    // Pagination de la réponse : le front demande 24 documents à la fois.
-    let total = catalogue.length;
-    let page = 1;
-    let pages = 1;
-    let limite = catalogue.length;
-    let facettes = null;
-
-    if (!catalogue.length) {
-      // Repli sur les épreuves types, lui aussi filtré et paginé : une page
-      // suffit à l'élève, le reste arrive au clic sur « Voir plus ».
-      const repli = epreuves.listerEpreuvesTypesPagines(filtres, {
+    // Repli sur les épreuves types, lui aussi filtré et paginé (une page
+    // suffit à l'élève, le reste arrive au clic sur « Voir plus »).
+    const repli = catalogue.length
+      ? null
+      : epreuves.listerEpreuvesTypesPagines(filtres, {
         page: url.searchParams.get('page'),
         limite: url.searchParams.get('limite')
       });
-      if (repli.total) {
-        catalogue.push(...repli.epreuves);
-        source = 'epreuves-types';
-        total = repli.total;
-        page = repli.page;
-        pages = repli.pages;
-        limite = repli.limite;
-        facettes = repli.facettes;
-      }
+    const surRepli = Boolean(repli && repli.total);
+    if (surRepli) {
+      catalogue.push(...repli.epreuves);
+      source = 'epreuves-types';
     }
+    const facettes = surRepli ? repli.facettes : null;
 
     // Les listes disponibles (pour les filtres du front).
     const matieres = facettes ? facettes.matieres : Array.from(new Set(catalogue.map(e => e.matiere))).sort();
@@ -4020,11 +4010,12 @@ async function handleGetEpreuves(req, res) {  try {
     sendJson(res, 200, {
       success: true,
       epreuves: catalogue,
-      // Pagination : total AVANT découpe, page courante et nombre de pages.
-      total,
-      page,
-      pages,
-      limite,
+      // Pagination : total AVANT découpe, page courante et nombre de pages
+      // (le catalogue de la base est servi en entier : une seule page).
+      total: surRepli ? repli.total : catalogue.length,
+      page: surRepli ? repli.page : 1,
+      pages: surRepli ? repli.pages : 1,
+      limite: surRepli ? repli.limite : catalogue.length,
       // « base » : la campagne vient de la base. « epreuves-types » : c'est le
       // repli sur les documents originaux du dépôt (la base est vide ou pas
       // encore migrée). Le front s'en sert pour ne pas montrer deux fois la

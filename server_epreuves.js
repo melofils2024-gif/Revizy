@@ -691,54 +691,52 @@ function listerEpreuvesTypes() {
  * @param {object} filtres {pays, niveau, classe, serie, annee, matiere, type}
  */
 /**
- * Filtre le catalogue des épreuves types (sans pagination).
- * Séparé de la pagination pour pouvoir calculer les totaux et les facettes
- * (matières, années, classes, séries) sur l'ensemble filtré, pas sur la page.
+ * Filtre le catalogue des épreuves types (documents bruts, sans pagination).
+ * Séparé de la pagination pour calculer les totaux et les facettes (matières,
+ * années, classes, séries) sur l'ensemble filtré, pas sur la page.
  */
-function filtrerEpreuvesTypesPubliques(filtres = {}) {
+function filtrerEpreuvesTypes(filtres = {}) {
   const f = filtres || {};
-  return listerEpreuvesTypes()
-    .filter(doc => {
-      if (f.pays && doc.pays && String(doc.pays).toUpperCase() !== String(f.pays).toUpperCase()) return false;
-      if (f.niveau && doc.niveau !== String(f.niveau).toLowerCase()) return false;
-      if (f.matiere && doc.matiere && groupeMatiere(doc.matiere) !== groupeMatiere(f.matiere)) return false;
-      if (f.type && doc.type !== normaliserType(f.type)) return false;
-      if (f.annee && doc.annee && String(doc.annee) !== String(f.annee)) return false;
-      // Comme côté élève : un document sans classe (ou sans série) vaut
-      // pour toutes les classes (ou toutes les séries). Un filtre strict
-      // ici vidait la liste de tous les élèves d'une série donnée.
-      if (f.classe && doc.classe && doc.classe !== String(f.classe)) return false;
-      if (f.serie && doc.serie && doc.serie !== String(f.serie)) return false;
-      return true;
-    })
-    .map(doc => ({
-      // Préfixe « type: » : le front sait qu'il s'agit d'un téléchargement
-      // direct, et l'identifiant ne peut pas être confondu avec un UUID.
-      id: 'type:' + doc.id,
-      titre: doc.titre,
-      description: doc.description || '',
-      examen: doc.examen || '',
-      niveau: doc.niveau || '',
-      classe: doc.classe || null,
-      serie: doc.serie || null,
-      annee: doc.annee || null,
-      matiere: doc.matiere || '',
-      type: doc.type || 'sujet',
-      source: doc.source || {},
-      // Document original : rediffusion libre, donc gratuit et accessible.
-      isFree: true,
-      price: 0,
-      accessible: true,
-      telechargeable: true,
-      // Téléchargement direct : pas de base, pas de paiement, pas de déblocage.
-      telechargementDirect: true,
-      formats: Array.isArray(doc.formats) ? doc.formats : []
-    }));
+  return listerEpreuvesTypes().filter(doc => {
+    if (f.pays && doc.pays && String(doc.pays).toUpperCase() !== String(f.pays).toUpperCase()) return false;
+    if (f.niveau && doc.niveau !== String(f.niveau).toLowerCase()) return false;
+    if (f.matiere && doc.matiere && groupeMatiere(doc.matiere) !== groupeMatiere(f.matiere)) return false;
+    if (f.type && doc.type !== normaliserType(f.type)) return false;
+    if (f.annee && doc.annee && String(doc.annee) !== String(f.annee)) return false;
+    // Comme côté élève : un document sans classe (ou sans série) vaut
+    // pour toutes les classes (ou toutes les séries). Un filtre strict
+    // ici vidait la liste de tous les élèves d'une série donnée.
+    if (f.classe && doc.classe && doc.classe !== String(f.classe)) return false;
+    if (f.serie && doc.serie && doc.serie !== String(f.serie)) return false;
+    return true;
+  });
 }
 
-/** Compatibilité : ancien nom, résultat complet non paginé. */
-function listerEpreuvesTypesPubliques(filtres = {}) {
-  return filtrerEpreuvesTypesPubliques(filtres);
+/** Présente un document du catalogue comme une épreuve du catalogue élève. */
+function presenterEpreuveType(doc) {
+  return {
+    // Préfixe « type: » : le front sait qu'il s'agit d'un téléchargement
+    // direct, et l'identifiant ne peut pas être confondu avec un UUID.
+    id: 'type:' + doc.id,
+    titre: doc.titre,
+    description: doc.description || '',
+    examen: doc.examen || '',
+    niveau: doc.niveau || '',
+    classe: doc.classe || null,
+    serie: doc.serie || null,
+    annee: doc.annee || null,
+    matiere: doc.matiere || '',
+    type: doc.type || 'sujet',
+    source: doc.source || {},
+    // Document original : rediffusion libre, donc gratuit et accessible.
+    isFree: true,
+    price: 0,
+    accessible: true,
+    telechargeable: true,
+    // Téléchargement direct : pas de base, pas de paiement, pas de déblocage.
+    telechargementDirect: true,
+    formats: Array.isArray(doc.formats) ? doc.formats : []
+  };
 }
 
 // Pagination : une page raisonnable par défaut, plafonnée pour qu'un client ne
@@ -747,7 +745,7 @@ const LIMITE_TYPES_DEFAUT = 24;
 const LIMITE_TYPES_MAX = 60;
 
 /** Normalise {page, limite} reçus du client. */
-function normaliserPaginationP(pagination = {}) {
+function normaliserPagination(pagination = {}) {
   const limiteDemandee = Number(pagination.limite);
   const pageDemandee = Number(pagination.page);
   const limite = Number.isFinite(limiteDemandee) && limiteDemandee > 0
@@ -755,7 +753,7 @@ function normaliserPaginationP(pagination = {}) {
     : LIMITE_TYPES_DEFAUT;
   const page = Number.isFinite(pageDemandee) && pageDemandee > 0 ? Math.floor(pageDemandee) : 1;
   return { page, limite };
-};
+}
 
 /** Valeurs distinctes utilisables dans les menus de filtres. */
 function facettesEpreuvesTypes(liste) {
@@ -771,6 +769,8 @@ function facettesEpreuvesTypes(liste) {
 /**
  * Épreuves types filtrées ET paginées : la réponse reste petite (24 documents
  * par défaut, 60 au maximum) quel que soit le nombre de documents au catalogue.
+ * Seule la page demandée est mise en forme ; les facettes portent sur tout le
+ * résultat filtré.
  *
  * @param {object} filtres {pays, niveau, classe, serie, matiere, annee, type}
  * @param {object} pagination {page, limite}
@@ -778,13 +778,13 @@ function facettesEpreuvesTypes(liste) {
  *            limite: number, facettes: object}}
  */
 function listerEpreuvesTypesPagines(filtres = {}, pagination = {}) {
-  const tous = filtrerEpreuvesTypesPubliques(filtres);
-  const { page, limite } = normaliserPaginationP(pagination);
+  const tous = filtrerEpreuvesTypes(filtres);
+  const { page, limite } = normaliserPagination(pagination);
   const pages = Math.max(1, Math.ceil(tous.length / limite));
   const pageSure = Math.min(Math.max(1, page), pages);
   const debut = (pageSure - 1) * limite;
   return {
-    epreuves: tous.slice(debut, debut + limite),
+    epreuves: tous.slice(debut, debut + limite).map(presenterEpreuveType),
     total: tous.length,
     page: pageSure,
     pages,
@@ -852,10 +852,7 @@ module.exports = {
   dossierEpreuvesTypes,
   catalogueEpreuvesTypes,
   listerEpreuvesTypes,
-  listerEpreuvesTypesPubliques,
-  filtrerEpreuvesTypesPubliques,
   listerEpreuvesTypesPagines,
-  facettesEpreuvesTypes,
   LIMITE_TYPES_DEFAUT,
   LIMITE_TYPES_MAX,
   trouverEpreuveType,
