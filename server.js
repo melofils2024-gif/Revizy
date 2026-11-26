@@ -345,6 +345,30 @@ function courseCacheSet(key, value) {
   courseCache.set(key, { at: Date.now(), value });
 }
 
+/**
+ * Purge les caches mémoire + disque d'un pays / niveau donné.
+ * Utilisé après une régénération de contenu (nouvel abonnement) : l'ancien
+ * contenu généré ne doit plus être servi, le nouveau doit être recalculé.
+ */
+function purgerCacheContenu(ctx, niveau) {
+  const contexte = ctx || CONTEXTS[DEFAULT_CODE];
+  const code = String(contexte.code || '').toUpperCase();
+  const prefixes = [
+    `${code}:${niveau}:`,
+    `cours:${code}:${niveau}:`,
+    `ex:${code}:${niveau}:`,
+    `exos:ex:${code}:${niveau}:`
+  ];
+  for (const key of Array.from(courseCache.keys())) {
+    if (prefixes.some(p => key.startsWith(p))) courseCache.delete(key);
+  }
+  try {
+    for (const cle of cacheDisque.lister()) {
+      if (prefixes.some(p => String(cle).startsWith(p))) cacheDisque.supprimer(cle);
+    }
+  } catch (_) { /* cache indisponible : le cache mémoire suffit */ }
+}
+
 // ── Quota IA : le plafond gratuit n'est pas extensible ───────────────
 // Google accorde ~20 requêtes/JOUR et par modèle sur les modèles flash
 // standard, et ~1 500/JOUR sur les modèles flash-lite (mesuré). On ne peut
@@ -1431,6 +1455,13 @@ async function applyVerifiedPayment({ user, transactionId, kind, niveau, chapter
         provider: 'FedaPay (MoMo)',
         phone
       });
+      // Nouvelle régénération du contenu pédagogique pour le pass souscrit :
+      // cours + épreuves (banque d'exercices) + exercices de chapitres, générés
+      // via l'IA à partir du programme officiel. Fire-and-forget : ne bloque
+      // jamais la réponse de paiement.
+      if (kind === 'subscription') {
+        declarerGenerationAbonnement({ userId: user.id, niveau, ctx });
+      }
     } else {
       console.error('[PAYMENT] Subscription write failed:', write.error);
     }
@@ -2258,6 +2289,86 @@ function partsToText(parts) {
  * Réutilise une banque déjà générée, sinon la crée avec l'IA à partir du
  * programme officiel (séquences de l'admin en priorité) et la mémorise.
  */
+/**
+ * Génère (ou complète) une banque d'exercices d'entraînement via l'IA.
+ * Partagé par /v1/ai/quiz-bank et par la régénération d'abonnement :
+ * le contenu doit rester strictement le même.
+ *
+ * Retourne { ok, questions, demande, raison, retryDansSecondes }.
+ */
+async function genererQuestionsAvecIA({ subjectName, classeLabel, programmeBlock, count, options = {}, ctx }) {
+  const context = ctx || CONTEXTS[DEFAULT_CODE];
+  const wanted = Math.min(Math.max(parseInt(count, 10) || 100, 5), 100);
+
+  if (!GEMINI_API_KEYS.length) {
+    return { ok: false, questions: [], demande: wanted, raison: 'ia_absente', retryDansSecondes: null };
+  }
+  if (isAiKeyBlocked()) {
+    return { ok: false, questions: [], demande: wanted, raison: 'cle_refusee', retryDansSecondes: null };
+  }
+
+  const prompt = buildQuizBankPrompt(subjectName, classeLabel, programmeBlock, wanted, options, context);
+
+  const result = await callGemini({
+    contents: [{ parts: [{ text: prompt }] }],
+    generationConfig: { temperature: 0.4, maxOutputTokens: 32768, responseMimeType: 'application/json' }
+  }, GEMINI_TIMEOUT_COURSE_MS);
+
+  if (!result.ok) {
+    const quotaExhausted = Boolean(result.quotaExhausted);
+    return {
+      ok: false,
+      questions: [],
+      demande: wanted,
+      raison: result.invalidKey ? 'cle_refusee' : (quotaExhausted ? 'quota' : 'ai_busy'),
+      retryDansSecondes: result.retryDansSecondes || null
+    };
+  }
+
+  const text = result.data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+  const parsed = extractJson(text);
+  let questions = normalizeQuestions(parsed.questions, context);
+
+  if (!questions.length) {
+    return { ok: false, questions: [], demande: wanted, raison: 'aucune-question', retryDansSecondes: null };
+  }
+
+  // L'IA peut livrer moins que la quantité demandée (limite de tokens).
+  // On ne relance une passe de complément que si l'écart est important :
+  // le quota gratuit est de 20 requêtes par JOUR et par modèle, chaque
+  // appel supplémentaire compte.
+  const seuilComplement = Math.ceil(wanted * 0.8);
+  if (questions.length < seuilComplement) {
+    const missing = wanted - questions.length;
+    try {
+      const dejaVues = new Set(questions.map(q => (q.question || '').toLowerCase().trim()).filter(Boolean));
+      const complement = buildQuizBankPrompt(subjectName, classeLabel, programmeBlock, missing, {
+        supplement: true,
+        dejaVues: Array.from(dejaVues).slice(0, 40)
+      }, context);
+      const res2 = await callGemini({
+        contents: [{ parts: [{ text: complement }] }],
+        generationConfig: { temperature: 0.6, maxOutputTokens: 32768, responseMimeType: 'application/json' }
+      }, GEMINI_TIMEOUT_COURSE_MS, 90000);
+
+      if (res2.ok) {
+        const parsed2 = extractJson(res2.data?.candidates?.[0]?.content?.parts?.[0]?.text || '');
+        const extra = normalizeQuestions(parsed2.questions, context)
+          .filter(q => q.question && !dejaVues.has(q.question.toLowerCase().trim()));
+        if (extra.length) {
+          questions = questions.concat(extra).slice(0, wanted);
+        }
+      }
+    } catch (e) {
+      console.warn('Complément banque d’exercices:', e.message);
+    }
+  }
+
+  questions = questions.slice(0, wanted);
+
+  return { ok: true, questions, demande: wanted, raison: null, retryDansSecondes: null };
+}
+
 async function handleQuizBank(req, res) {
   let body;
   try {
@@ -2341,23 +2452,17 @@ async function handleQuizBank(req, res) {
       ? `\nProgramme officiel à respecter strictement (parties clés) :\n${sequences.map((s, i) => `${i + 1}. ${s}`).join('\n')}\n`
       : '';
 
-    const prompt = buildQuizBankPrompt(subjectName, classeLabel, programmeBlock, wanted, {}, ctx);
+    const gen = await genererQuestionsAvecIA({ subjectName, classeLabel, programmeBlock, count: wanted, options: {}, ctx });
 
-    const result = await callGemini({
-      contents: [{ parts: [{ text: prompt }] }],
-      generationConfig: { temperature: 0.4, maxOutputTokens: 32768, responseMimeType: 'application/json' }
-    }, GEMINI_TIMEOUT_COURSE_MS);
-
-    if (!result.ok) {
-      console.error('Gemini quiz-bank error', result.status, JSON.stringify(result.data).slice(0, 400));
+    if (!gen.ok) {
       if (sendExisting()) return;
-      const quotaExhausted = Boolean(result.quotaExhausted);
-      sendJson(res, (result.invalidKey || quotaExhausted) ? 503 : 502, {
+      const quotaExhausted = Boolean(gen.rationale === 'quota');
+      sendJson(res, (gen.rationale === 'cle_refusee' || quotaExhausted) ? 503 : 502, {
         success: false,
-        code: result.invalidKey ? 'AI_KEY_INVALID' : (quotaExhausted ? 'AI_QUOTA' : 'AI_BUSY'),
+        code: gen.rationale === 'cle_refusee' ? 'AI_KEY_INVALID' : (quotaExhausted ? 'AI_QUOTA' : 'AI_BUSY'),
         quotaExhausted,
-        retryDansSecondes: result.retryDansSecondes || null,
-        error: result.invalidKey
+        retryDansSecondes: gen.retryDansSecondes || null,
+        error: gen.rationale === 'cle_refusee'
           ? 'Service IA indisponible (clé API refusée par Google)'
           : (quotaExhausted
             ? 'Quotidien IA atteint : exercices locaux utilisés'
@@ -2366,9 +2471,7 @@ async function handleQuizBank(req, res) {
       return;
     }
 
-    const text = result.data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
-    const parsed = extractJson(text);
-    let questions = normalizeQuestions(parsed.questions, ctx);
+    const questions = gen.questions;
 
     if (!questions.length) {
       if (sendExisting()) return;
@@ -2376,52 +2479,19 @@ async function handleQuizBank(req, res) {
       return;
     }
 
-    // L'IA peut livrer moins que la quantité demandée (limite de tokens).
-    // On ne relance une passe de complément que si l'écart est important :
-    // le quota gratuit est de 20 requêtes par JOUR et par modèle, chaque
-    // appel supplémentaire compte.
-    const seuilComplement = Math.ceil(wanted * 0.8);
-    if (questions.length < seuilComplement) {
-      const missing = wanted - questions.length;
-      try {
-        const dejaVues = new Set(
-          questions.map(q => (q.question || '').toLowerCase().trim()).filter(Boolean)
-        );
-        const complement = buildQuizBankPrompt(subjectName, classeLabel, programmeBlock, missing, {
-          supplement: true,
-          dejaVues: Array.from(dejaVues).slice(0, 40)
-        }, ctx);
-        const res2 = await callGemini({
-          contents: [{ parts: [{ text: complement }] }],
-          generationConfig: { temperature: 0.6, maxOutputTokens: 32768, responseMimeType: 'application/json' }
-        }, GEMINI_TIMEOUT_COURSE_MS, 90000);
-
-        if (res2.ok) {
-          const parsed2 = extractJson(res2.data?.candidates?.[0]?.content?.parts?.[0]?.text || '');
-          const extra = normalizeQuestions(parsed2.questions, ctx)
-            .filter(q => q.question && !dejaVues.has(q.question.toLowerCase().trim()));
-          if (extra.length) {
-            questions = questions.concat(extra).slice(0, wanted);
-          }
-        }
-      } catch (e) {
-        console.warn('Complément banque d’exercices:', e.message);
-      }
-    }
-
     // On plafonne à la quantité demandée (le modèle peut en livrer plus).
-    questions = questions.slice(0, wanted);
+    const questionsFinales = questions.slice(0, wanted);
 
     await supabaseFetch('/rest/v1/rpc/upsert_quiz_bank', {
       p_niveau: niveau,
       p_classe: classe || null,
       p_serie: serie || null,
       p_subject: subjectName,
-      p_questions: questions,
+      p_questions: questionsFinales,
       p_pays: ctx.code
     });
 
-    sendJson(res, 200, { success: true, questions, cached: false, demande: wanted, classe, serie, niveau });
+    sendJson(res, 200, { success: true, questions: questionsFinales, cached: false, demande: wanted, classe, serie, niveau });
   } catch (error) {
     console.error('Erreur banque d’exercices:', error.message);
     sendJson(res, 502, { success: false, error: 'Préparation des exercices impossible' });
@@ -2638,6 +2708,88 @@ async function saveChapterExercises(chapterId, exercices) {
  * Retourne 50 QCM / Vrai-Faux pour un chapitre, générés par l'IA une
  * première fois puis conservés en base (partagés par tous les élèves).
  */
+/**
+ * Génère les exercices d'un chapitre via l'IA (QCM / Vrai-Faux), avec passe
+ * de complément si l'IA n'a pas livré assez. Partagé par
+ * /v1/ai/chapter-exercises et par la régénération d'abonnement : le contenu
+ * doit rester strictement le même.
+ *
+ * Retourne { ok, exercices, raison, retryDansSecondes }.
+ */
+async function genererExercicesChapitreAvecIA({ chapterTitle, subjectName, niveau, serie, cours, count, ctx }) {
+  const context = ctx || CONTEXTS[DEFAULT_CODE];
+  const wanted = Math.min(Math.max(parseInt(count, 10) || EXERCICES_PAR_CHAPITRE, 5), 100);
+
+  if (!GEMINI_API_KEYS.length) {
+    return { ok: false, exercices: [], raison: 'ia_absente', retryDansSecondes: null };
+  }
+  if (isAiKeyBlocked()) {
+    return { ok: false, exercices: [], raison: 'cle_refusee', retryDansSecondes: null };
+  }
+
+  const prompt = buildChapterExercisesPrompt(chapterTitle, subjectName, niveau, serie, cours, wanted, context);
+  const result = await callGemini({
+    contents: [{ parts: [{ text: prompt }] }],
+    generationConfig: { temperature: 0.5, maxOutputTokens: 32768, responseMimeType: 'application/json' }
+  }, GEMINI_TIMEOUT_COURSE_MS, 180000);
+
+  if (!result.ok) {
+    return {
+      ok: false,
+      exercices: [],
+      raison: result.quotaExhausted ? 'quota' : 'generation-echoue',
+      retryDansSecondes: result.retryDansSecondes || null
+    };
+  }
+
+  let exercices = [];
+  try {
+    const parsed = extractJson(result.data?.candidates?.[0]?.content?.parts?.[0]?.text || '');
+    exercices = normalizeChapterExercises(parsed.exercices, context);
+  } catch (e) {
+    console.warn('Exercices du chapitre : JSON inexploitable', e.message);
+  }
+  if (!exercices.length) {
+    return { ok: false, exercices: [], raison: 'aucun-exercice', retryDansSecondes: null };
+  }
+
+  // 2b. Complément si l'IA n'a pas livré assez d'exercices en un seul appel
+  const seuilComplement = Math.ceil(wanted * 0.8);
+  if (exercices.length < seuilComplement) {
+    const missing = wanted - exercices.length;
+    try {
+      const dejaVues = new Set(exercices.map(e => (e.question || '').toLowerCase().trim()).filter(Boolean));
+      const complementPrompt = buildChapterExercisesPrompt(chapterTitle, subjectName, niveau, serie, cours, missing, context) + `
+
+IMPORTANT : ce sont des exercices ADDITIONNELS (questions ${exercices.length + 1} à ${wanted}).`
+        + ` N'écris AUCUNE des questions déjà proposées ci-dessous.
+`
+        + `Questions déjà proposées (à ne pas répéter) :
+`
+        + Array.from(dejaVues).slice(0, 40).map((q, i) => `${i + 1}. ${q}`).join('\n') + '\n';
+      const res2 = await callGemini({
+        contents: [{ parts: [{ text: complementPrompt }] }],
+        generationConfig: { temperature: 0.6, maxOutputTokens: 32768, responseMimeType: 'application/json' }
+      }, GEMINI_TIMEOUT_COURSE_MS, 90000);
+
+      if (res2.ok) {
+        const parsed2 = extractJson(res2.data?.candidates?.[0]?.content?.parts?.[0]?.text || '');
+        const extra = normalizeChapterExercises(parsed2.exercices, context)
+          .filter(e => e.question && !dejaVues.has(e.question.toLowerCase().trim()));
+        if (extra.length) {
+          exercices = exercices.concat(extra).slice(0, wanted);
+        }
+      }
+    } catch (e) {
+      console.warn('Complément exercices du chapitre:', e.message);
+    }
+  }
+
+  exercices = exercices.slice(0, wanted);
+
+  return { ok: true, exercices, raison: null, retryDansSecondes: null };
+}
+
 async function handleChapterExercises(req, res) {
   let body;
   try {
@@ -2737,62 +2889,15 @@ async function handleChapterExercises(req, res) {
   }
 
   // 2. Génération par l'IA
-  const prompt = buildChapterExercisesPrompt(titreChapitre, subjectName, niveau, serie, cours, wanted, ctx);
-  const result = await callGemini({
-    contents: [{ parts: [{ text: prompt }] }],
-    generationConfig: { temperature: 0.5, maxOutputTokens: 32768, responseMimeType: 'application/json' }
-  }, GEMINI_TIMEOUT_COURSE_MS, 180000);
+  const gen = await genererExercicesChapitreAvecIA({ chapterTitle: titreChapitre, subjectName, niveau, serie, cours, count: wanted, ctx });
 
-  if (!result.ok) {
+  if (!gen.ok) {
     if (sendCached()) return;
-    sendLocal(result.quotaExhausted ? 'quota' : 'generation-failed', result.retryDansSecondes);
+    sendLocal(gen.rationale === 'quota' ? 'quota' : (gen.rationale === 'aucun-exercice' ? 'aucun-exercice' : 'generation-failed'), gen.retryDansSecondes);
     return;
   }
 
-  let exercices = [];
-  try {
-    const parsed = extractJson(result.data?.candidates?.[0]?.content?.parts?.[0]?.text || '');
-    exercices = normalizeChapterExercises(parsed.exercices, ctx);
-  } catch (e) {
-    console.warn('Exercices du chapitre : JSON inexploitable', e.message);
-  }
-  if (!exercices.length) {
-    if (sendCached()) return;
-    sendLocal('aucun-exercice');
-    return;
-  }
-
-  // 2b. Complément si l'IA n'a pas livré assez d'exercices en un seul appel
-  const seuilComplement = Math.ceil(wanted * 0.8);
-  if (exercices.length < seuilComplement) {
-    const missing = wanted - exercices.length;
-    try {
-      const dejaVues = new Set(
-        exercices.map(e => (e.question || '').toLowerCase().trim()).filter(Boolean)
-      );
-      const complementPrompt = buildChapterExercisesPrompt(
-        titreChapitre, subjectName, niveau, serie, cours, missing, ctx
-      ) + `\n\nIMPORTANT : ce sont des exercices ADDITIONNELS (questions ${exercices.length + 1} à ${wanted}).`
-        + ` N'écris AUCUNE des questions déjà proposées ci-dessous.\n`
-        + `Questions déjà proposées (à ne pas répéter) :\n`
-        + Array.from(dejaVues).slice(0, 40).map((q, i) => `${i + 1}. ${q}`).join('\n') + '\n';
-      const res2 = await callGemini({
-        contents: [{ parts: [{ text: complementPrompt }] }],
-        generationConfig: { temperature: 0.6, maxOutputTokens: 32768, responseMimeType: 'application/json' }
-      }, GEMINI_TIMEOUT_COURSE_MS, 90000);
-
-      if (res2.ok) {
-        const parsed2 = extractJson(res2.data?.candidates?.[0]?.content?.parts?.[0]?.text || '');
-        const extra = normalizeChapterExercises(parsed2.exercices, ctx)
-          .filter(e => e.question && !dejaVues.has(e.question.toLowerCase().trim()));
-        if (extra.length) {
-          exercices = exercices.concat(extra).slice(0, wanted);
-        }
-      }
-    } catch (e) {
-      console.warn('Complément exercices du chapitre:', e.message);
-    }
-  }
+  let exercices = gen.exercices;
 
   // Plafonnement à la quantité demandée
   exercices = exercices.slice(0, wanted);
@@ -2812,6 +2917,127 @@ async function handleChapterExercises(req, res) {
   cacheDisque.set(cleDisque, exercices);
 
   sendJson(res, 200, { success: true, exercices, cached: false, demande: wanted });
+}
+
+// ── Régénération pédagogique après abonnement mensuel ────────────────
+// Après chaque abonnement mensuel validé, on déclenche la régénération du
+// contenu pédagogique pour chaque classe du niveau souscrit : cours complet,
+// banque d'exercices (épreuves) et exercices de chapitres. Tout est généré
+// via l'IA à partir du programme officiel enregistré (jamais inventé) et
+// devient le nouveau cycle de contenu du pass.
+
+/**
+ * Sujets (matières / séries) couverts par un niveau (brevet / bac) dans un
+ * contexte donné. Pilote la régénération d'abonnement : un abonné « Pass
+ * Brevet » est servi pour les matières du brevet, un « Pass BAC » pour les
+ * matières de chaque série du bac.
+ */
+function sujetsDuNiveau(contexte, niveau) {
+  const matieresNiveau = (contexte && contexte.matieres) || {};
+  const sujets = [];
+  if (niveau === 'brevet') {
+    const liste = Array.isArray(matiereNiveau.brevet) ? matiereNiveau.brevet : [];
+    for (const m of liste) {
+      if (m && m.name) sujets.push({ subjectName: m.name, serie: null });
+    }
+  } else if (niveau === 'bac') {
+    const bacMap = matiereNiveau.bac;
+    const seriesKeys = Array.isArray(bacMap) ? [null] : (Object.keys(bacMap) || []);
+    for (const serie of seriesKeys) {
+      const liste = serie && bacMap[serie] ? bacMap[serie] : [];
+      const items = Array.isArray(liste) ? liste : (liste ? [liste] : []);
+      for (const m of items) {
+        if (m && m.name) sujets.push({ subjectName: m.name, serie });
+      }
+    }
+  }
+  return sujets;
+}
+
+/**
+ * Régénère le contenu pédagogique (cours + exercices + banque d'exercices)
+ * pour un niveau donné dans un contexte donné. Appelé après un abonnement
+ * mensuel validé. Toute erreur est tolérée : la régénération ne doit jamais
+ * remettre en cause le paiement déjà validé.
+ */
+async function declencherGenerationAbonnement({ userId, niveau, ctx }) {
+  const contexte = ctx || CONTEXTS[DEFAULT_CODE];
+
+  // Purge des caches (mémoire + disque) : l'ancien contenu généré ne doit
+  // plus être servi, le nouveau sera recalculé.
+  purgerCacheContenu(contexte, niveau);
+
+  const sujets = sujetsDuNiveau(contexte, niveau);
+  if (!sujets.length) {
+    console.warn(`[GEN-ABO] Aucun sujet programmé pour ${contexte.code} / ${niveau}`);
+    return;
+  }
+
+  for (const sujet of sujets) {
+    try {
+      const sequences = await getCurriculumTopics(sujet.subjectName, niveau, sujet.serie, contexte);
+      const genCours = await genererChapitresAvecIA({ subjectName: sujet.subjectName, niveau, serie: sujet.serie, sequences, parts: [], ctx: contexte });
+      if (!genCours.ok || !genCours.chapitres || !genCours.chapitres.length) continue;
+
+      const saved = await saveCourseChapters(sujet.subjectName, niveau, sujet.serie, contexte, genCours.chapitres);
+      if (saved) console.log(`[GEN-ABO] Cours régénéré : ${contexte.code} / ${niveau} / série ${sujet.serie || '-'} / ${sujet.subjectName} (${genCours.chapitres.length} chapitres)`);
+
+      for (const chapitre of genCours.chapitres) {
+        const genExo = await genererExercicesChapitreAvecIA({
+          chapterTitle: chapitre.title,
+          subjectName: sujet.subjectName,
+          niveau,
+          serie: sujet.serie,
+          cours: chapitre.cours,
+          count: EXERCICES_PAR_CHAPITRE,
+          ctx: contexte
+        });
+        if (genExo.ok && Array.isArray(genExo.exercices) && genExo.exercices.length) {
+          const savedExo = await saveChapterExercises(chapitre.id, genExo.exercices);
+          if (savedExo) console.log(`[GEN-ABO] Exercices régénérés : ${contexte.code} / ${niveau} / ${sujet.subjectName} / ${chapitre.title}`);
+        }
+      }
+
+      const classeQuiz = niveau === 'brevet' ? contexte.classes.brevet : contexte.classes.bac;
+      const serieQuiz = niveau === 'brevet' ? null : (sujet.serie || 'C');
+      const classeLabelQuiz = niveau === 'brevet'
+        ? `${contexte.classes.brevet} (${contexte.libelleExamen.brevet})`
+        : `${contexte.classes.bac}, série ${serieQuiz || 'C'}`;
+      const isExamClass = !classeQuiz || classeQuiz === contexte.classes.brevet || classeQuiz === contexte.classes.bac;
+      const sequencesQuiz = isExamClass ? await getCurriculumTopics(sujet.subjectName, niveau, serieQuiz, contexte) : [];
+      const programmeBlockQuiz = sequencesQuiz.length
+        ? `\nProgramme officiel à respecter strictement (parties clés) :\n${sequencesQuiz.map((s, i) => `${i + 1}. ${s}`).join('\n')}\n`
+        : '';
+      const genQuestions = await genererQuestionsAvecIA({ subjectName: sujet.subjectName, classeLabel: classeLabelQuiz, programmeBlock: programmeBlockQuiz, count: 100, options: {}, ctx: contexte });
+      if (genQuestions.ok) {
+        await supabaseFetch('/rest/v1/rpc/upsert_quiz_bank', {
+          p_niveau: niveau,
+          p_classe: classeQuiz,
+          p_serie: serieQuiz,
+          p_subject: sujet.subjectName,
+          p_questions: genQuestions.questions,
+          p_pays: contexte.code
+        });
+      }
+    } catch (e) {
+      console.warn(`[GEN-ABO] Régénération impossible pour ${contexte.code} / ${niveau} / ${sujet.subjectName}:`, e && e.message);
+    }
+  }
+}
+
+/**
+ * Déclenche (fire-and-forget) la régénération du contenu pédagogique après
+ * un abonnement mensuel validé : cours + épreuves (banque d'exercices) +
+ * exercices de chapitres pour chaque classe du niveau souscrit.
+ */
+function declarerGenerationAbonnement({ userId, niveau, ctx }) {
+  const lancer = () => declencherGenerationAbonnement({ userId, niveau, ctx })
+    .catch((e) => console.warn('[GEN-ABO] Régénération abonnement impossible :', e && e.message));
+  if (typeof setImmediate === 'function') {
+    setImmediate(lancer);
+  } else {
+    lancer();
+  }
 }
 
 /**
@@ -3018,6 +3244,82 @@ async function saveCourseChapters(subjectName, niveau, serie, ctx, chapitres) {
   return true;
 }
 
+/**
+ * Génère les chapitres d'un cours avec l'IA (1 à 2 tentatives).
+ * Partagé par /v1/ai/generate-course et par la régénération d'abonnement :
+ * le contenu doit rester strictement le même.
+ *
+ * Retourne { ok, chapitres, lastError, raison, retryDansSecondes }.
+ *   raison : 'ia_absente' | 'cle_refusee' | 'quota' | 'generation-echoue' | null
+ */
+async function genererChapitresAvecIA({ subjectName, niveau, serie, sequences, parts, ctx }) {
+  if (!GEMINI_API_KEYS.length) {
+    return { ok: false, chapitres: [], lastError: null, raison: 'ia_absente', retryDansSecondes: null };
+  }
+  if (isAiKeyBlocked()) {
+    return { ok: false, chapitres: [], lastError: null, raison: 'cle_refusee', retryDansSecondes: null };
+  }
+
+  const coursePrompt = await buildCoursePrompt({ subjectName, niveau, serie, sequences, parts, ctx });
+
+  let chapitres = [];
+  let lastError = null;
+
+  // 2 tentatives : la 2e avec une température plus basse pour limiter les JSON malformés
+  for (let attempt = 0; attempt < 2 && !chapitres.length; attempt++) {
+    const result = await callGemini({
+      contents: [{ parts: [{ text: coursePrompt }] }],
+      generationConfig: {
+        temperature: attempt === 0 ? 0.35 : 0.1,
+        maxOutputTokens: 16384,
+        responseMimeType: 'application/json'
+      }
+    }, GEMINI_TIMEOUT_COURSE_MS);
+
+    if (!result.ok) {
+      lastError = `Gemini ${result.status}: ${JSON.stringify(result.data).slice(0, 300)}`;
+      console.error('Gemini generate-course error', lastError);
+      if (result.quotaExhausted) {
+        // Quota épuisé : repli local géré par l'appelant.
+        return { ok: false, chapitres: [], lastError, raison: 'quota', retryDansSecondes: result.retryDansSecondes || null };
+      }
+      if (result.invalidKey) {
+        // Clé refusée : repli local géré par l'appelant.
+        return { ok: false, chapitres: [], lastError, raison: 'cle_refusee', retryDansSecondes: result.retryDansSecondes || null };
+      }
+      break; // callGemini a déjà réessayé, inutile de recommencer ici
+    }
+
+    const geminiPayload = result.data;
+    const text = geminiPayload.candidates && geminiPayload.candidates[0]
+      && geminiPayload.candidates[0].content
+      && geminiPayload.candidates[0].content.parts
+      && geminiPayload.candidates[0].content.parts[0]
+      && geminiPayload.candidates[0].content.parts[0].text;
+
+    try {
+      const parsed = extractJson(text);
+      chapitres = normalizeChapters(parsed.chapitres, niveau, subjectName, serie);
+    } catch (parseError) {
+      lastError = `JSON inexploitable: ${parseError.message}`;
+      console.error('Gemini generate-course', lastError);
+    }
+  }
+
+  if (!chapitres.length) {
+    return { ok: false, chapitres: [], lastError, raison: 'generation-echoue', retryDansSecondes: null };
+  }
+
+  // Identifiants stables (ceux de la base) : un déblocage reste valable
+  // quand le cours est ensuite relu depuis la base.
+  const avecIds = chapitres.map(ch => ({
+    ...ch,
+    id: slugChapitre(ctx, niveau, serie, subjectName, ch.num, ch.title)
+  }));
+
+  return { ok: true, chapitres: avecIds, lastError: null, raison: null, retryDansSecondes: null };
+}
+
 async function handleGenerateCourse(req, res) {
   let body;
   try {
@@ -3133,71 +3435,30 @@ async function handleGenerateCourse(req, res) {
   }
 
   try {
-    const coursePrompt = await buildCoursePrompt({ subjectName, niveau, serie, sequences, parts, ctx });
+    const gen = await genererChapitresAvecIA({ subjectName, niveau, serie, sequences, parts, ctx });
 
-    let chapitres = [];
-    let lastError = null;
-
-    // 2 tentatives : la 2e avec une température plus basse pour limiter les JSON malformés
-    for (let attempt = 0; attempt < 2 && !chapitres.length; attempt++) {
-      const result = await callGemini({
-        contents: [{ parts: [{ text: coursePrompt }] }],
-        generationConfig: {
-          temperature: attempt === 0 ? 0.35 : 0.1,
-          maxOutputTokens: 16384,
-          responseMimeType: 'application/json'
-        }
-      }, GEMINI_TIMEOUT_COURSE_MS);
-
-      if (!result.ok) {
-        lastError = `Gemini ${result.status}: ${JSON.stringify(result.data).slice(0, 300)}`;
-        console.error('Gemini generate-course error', lastError);
-        if (result.quotaExhausted) {
-          // Quota épuisé : repli local immédiat, aucune erreur pour l'élève.
-          console.warn('Quota IA épuisé — cours local renvoyé (repli sans IA)');
-          if (repliLocal('quota', result.retryDansSecondes)) return;
-        }
-        if (result.invalidKey) {
-          if (repliLocal('cle-refusee')) return;
-          sendJson(res, 503, { success: false, code: 'AI_KEY_INVALID', error: 'Service IA indisponible (clé API refusée par Google)' });
-          return;
-        }
-        break; // callGemini a déjà réessayé, inutile de recommencer ici
+    if (!gen.ok) {
+      if (gen.rationale === 'quota') {
+        // Quota épuisé : repli local immédiat, aucune erreur pour l'élève.
+        console.warn('Quota IA épuisé — cours local renvoyé (repli sans IA)');
+        if (repliLocal('quota', gen.retryDansSecondes)) return;
       }
-
-      const geminiPayload = result.data;
-      const text = geminiPayload.candidates && geminiPayload.candidates[0]
-        && geminiPayload.candidates[0].content
-        && geminiPayload.candidates[0].content.parts
-        && geminiPayload.candidates[0].content.parts[0]
-        && geminiPayload.candidates[0].content.parts[0].text;
-
-      try {
-        const parsed = extractJson(text);
-        chapitres = normalizeChapters(parsed.chapitres, niveau, subjectName, serie);
-      } catch (parseError) {
-        lastError = `JSON inexploitable: ${parseError.message}`;
-        console.error('Gemini generate-course', lastError);
+      if (gen.rationale === 'cle_refusee') {
+        if (repliLocal('cle-refusee')) return;
+        sendJson(res, 503, { success: false, code: 'AI_KEY_INVALID', error: 'Service IA indisponible (clé API refusée par Google)' });
+        return;
       }
-    }
-
-    if (!chapitres.length) {
       // Repli local : mieux vaut un cours structuré qu'une page d'erreur.
       if (repliLocal('generation-failed')) return;
-      sendJson(res, 502, { success: false, error: 'Réponse Gemini vide ou invalide', detail: lastError });
+      sendJson(res, 502, { success: false, error: 'Réponse Gemini vide ou invalide', detail: gen.lastError });
       return;
     }
 
-    // Identifiants stables (ceux de la base) : un déblocage reste valable
-    // quand le cours est ensuite relu depuis la base.
-    chapitres = chapitres.map(ch => ({
-      ...ch,
-      id: slugChapitre(ctx, niveau, serie, subjectName, ch.num, ch.title)
-    }));
+    const chapitres = gen.chapitres;
 
     courseCacheSet(cacheKey, chapitres);
     // Cache durable : le cours survit au redémarrage de l'instance et ne
-    // sera plus régénéré (donc plus de quota dépensé) au prochain élève.
+    //sera plus régénéré (donc plus de quota dépensé) au prochain élève.
     cacheDisque.set(cleDisque, chapitres);
 
     // Enregistrement en base : le cours devient celui du pays (une seule
@@ -3857,6 +4118,9 @@ async function handleGetChaptersForStudent(req, res) {
   }
 }
 
+// Natures d'épreuve acceptées par les routes du catalogue.
+const NATURES_EPREUVES = ['national', 'departemental', 'blanc'];
+
 // ── Épreuves types : documents originaux, servis SANS base de données ──
 // Ces sujets sont écrits par nous (document original) : l'élève peut les
 // télécharger librement. Le serveur ne sert que les fichiers listés dans
@@ -3879,6 +4143,7 @@ function handleListerEpreuvesTypes(req, res) {
       serie: lire('serie', 10),
       matiere: lire('matiere', 60),
       type: lire('type', 10),
+      nature: lire('nature', 20).toLowerCase(),
       annee: lire('annee', 4)
     };
     if (filtres.pays && !validatePaysCode(filtres.pays)) {
@@ -3887,6 +4152,10 @@ function handleListerEpreuvesTypes(req, res) {
     }
     if (filtres.niveau && !validateNiveau(filtres.niveau)) {
       sendJson(res, 400, { success: false, error: 'niveau invalide (bac ou brevet)' });
+      return;
+    }
+    if (filtres.nature && !NATURES_EPREUVES.includes(filtres.nature)) {
+      sendJson(res, 400, { success: false, error: 'nature invalide (national, departemental ou blanc)' });
       return;
     }
 
@@ -3905,7 +4174,8 @@ function handleListerEpreuvesTypes(req, res) {
       matieres: resultat.facettes.matieres,
       annees: resultat.facettes.annees,
       classes: resultat.facettes.classes,
-      series: resultat.facettes.series
+      series: resultat.facettes.series,
+      natures: resultat.facettes.natures
     });
   } catch (error) {
     console.error('handleListerEpreuvesTypes error:', error);
@@ -3946,6 +4216,7 @@ async function handleGetEpreuves(req, res) {  try {
       serie: sanitizeString(url.searchParams.get('serie') || '', 10),
       matiere: sanitizeString(url.searchParams.get('matiere') || '', 60),
       type: sanitizeString(url.searchParams.get('type') || '', 10),
+      nature: sanitizeString(url.searchParams.get('nature') || '', 20).toLowerCase(),
       annee: sanitizeString(url.searchParams.get('annee') || '', 4)
     };
     if (filtres.pays && !validatePaysCode(filtres.pays)) {
@@ -3954,6 +4225,10 @@ async function handleGetEpreuves(req, res) {  try {
     }
     if (filtres.niveau && !validateNiveau(filtres.niveau)) {
       sendJson(res, 400, { success: false, error: 'niveau invalide (bac ou brevet)' });
+      return;
+    }
+    if (filtres.nature && !NATURES_EPREUVES.includes(filtres.nature)) {
+      sendJson(res, 400, { success: false, error: 'nature invalide (national, departemental ou blanc)' });
       return;
     }
 
@@ -3988,7 +4263,9 @@ async function handleGetEpreuves(req, res) {  try {
     let source = 'base';
     // Repli sur les épreuves types, lui aussi filtré et paginé (une page
     // suffit à l'élève, le reste arrive au clic sur « Voir plus »).
-    const repli = catalogue.length
+    // Le front charge ces documents par /v1/epreuves-types : il envoie
+    // `repli=0` pour ne pas recevoir deux fois la même première page.
+    const repli = (catalogue.length || url.searchParams.get('repli') === '0')
       ? null
       : epreuves.listerEpreuvesTypesPagines(filtres, {
         page: url.searchParams.get('page'),
@@ -4006,6 +4283,7 @@ async function handleGetEpreuves(req, res) {  try {
     const annees = facettes ? facettes.annees : Array.from(new Set(catalogue.map(e => e.annee).filter(Boolean))).sort((a, b) => b - a);
     const classes = facettes ? facettes.classes : Array.from(new Set(catalogue.map(e => e.classe).filter(Boolean))).sort();
     const series = facettes ? facettes.series : Array.from(new Set(catalogue.map(e => e.serie).filter(Boolean))).sort();
+    const natures = facettes ? facettes.natures : Array.from(new Set(catalogue.map(e => e.nature || 'national'))).sort();
 
     sendJson(res, 200, {
       success: true,
@@ -4025,6 +4303,7 @@ async function handleGetEpreuves(req, res) {  try {
       annees,
       classes,
       series,
+      natures,
       // L'élève sait tout de suite ce qu'il a déjà débloqué.
       debloquees: entitlements && entitlements.epreuves ? Array.from(entitlements.epreuves) : []
     });

@@ -136,6 +136,9 @@ class CacheDisque {
     this.maxFichiers = Number(options.maxFichiers) || 400;
     this.actif = true;
     this.erreur = null;
+    // Index des clés connues (les fichiers portent un hash, pas la clé) :
+    // sert à lister / purger les entrées valides.
+    this.index = new Map();
     try {
       fs.mkdirSync(dossier, { recursive: true });
     } catch (e) {
@@ -186,6 +189,7 @@ class CacheDisque {
         JSON.stringify({ at: Date.now(), value: valeur }),
         'utf8'
       );
+      this.index.set(String(cle), true);
       this._purger();
       return true;
     } catch (_) {
@@ -193,7 +197,24 @@ class CacheDisque {
     }
   }
 
-  /** Supprime les entrées les plus anciennes quand le dossier grossit. */
+  /**
+   * Supprime une entrée (utilisé notamment pour purger un niveau/sujet
+   * dont le contenu vient d'être régénéré).
+   * @returns {boolean} true si la suppression a réussi
+   */
+  supprimer(cle) {
+    const cleString = String(cle);
+    if (!this.actif) return false;
+    let ok = false;
+    try {
+      fs.unlinkSync(this._chemin(cleString));
+      ok = true;
+    } catch (_) { /* déjà supprimé */ }
+    this.index.delete(cleString);
+    return ok;
+  }
+
+  /** Supprime les entrées périmées (les fichiers déjà nettoyés). */
   _purger() {
     try {
       const fichiers = fs.readdirSync(this.dossier).filter(f => f.endsWith('.json'));
@@ -211,6 +232,24 @@ class CacheDisque {
         try { fs.unlinkSync(infos[i].chemin); } catch (_) { /* ignore */ }
       }
     } catch (_) { /* ignore */ }
+  }
+
+  /**
+   * Liste les clés ayant une valeur encore valide (purgées par rapport à la
+   * date d'expiration). Utilisé pour purger proprement les caches d'un niveau
+   * dont le contenu vient d'être régénéré.
+   * @returns {string[]}
+   */
+  lister() {
+    const cles = [];
+    if (!this.actif) return cles;
+    try {
+      for (const cle of Array.from(this.index.keys())) {
+        const valeur = this.get(cle);
+        if (valeur !== null) cles.push(cle);
+      }
+    } catch (_) { /* ignore */ }
+    return cles;
   }
 }
 
