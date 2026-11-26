@@ -3166,3 +3166,207 @@ body.theme-dark .step-dot.active { background: #3b82f6; border-color: #3b82f6; c
   .ctrl-group { width: 100%; }
   .ctrl-group .btn { flex: 1 1 auto; }
 }
+
+/* ==========================================================================
+   BANDEAU COOKIES + FENÊTRES LÉGALES
+   ==========================================================================
+   Comme le lecteur vidéo et l'ancien pied de page, ces blocs existaient en HTML
+   et en JavaScript mais n'avaient AUCUNE règle CSS : le bandeau cookies et les
+   fenêtres « Confidentialité », « CGU » et « Mentions légales » s'affichaient
+   comme des blocs bruts, poussés en bas du document. */
+
+.cookie-banner {
+  position: fixed;
+  left: 16px;
+  right: 16px;
+  bottom: 16px;
+  /* Sous les fenêtres modales (12 000 / 12 500) : le bandeau ne doit pas
+     recouvrir le bas d'une fenêtre légale ouverte par-dessus. */
+  z-index: 11000;
+  max-width: 1120px;
+  margin: 0 auto;
+  padding: 16px 18px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: #ffffff;
+  box-shadow: 0 18px 44px rgba(15, 23, 42, 0.18);
+}
+.cookie-banner-content {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+}
+.cookie-banner-text {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  flex: 1 1 520px;
+  min-width: 0;
+  font-size: .86rem;
+  color: #334155;
+}
+.cookie-banner-text strong { color: #0f172a; font-size: .9rem; }
+.cookie-banner-text p { margin: 6px 0 0; line-height: 1.5; }
+.cookie-banner-text a { color: #2563eb; font-weight: 600; text-decoration: underline; }
+.cookie-icon { font-size: 1.5rem; line-height: 1; }
+.cookie-banner-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+
+/* Fenêtres légales */
+.legal-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 12500;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px 16px;
+  background: rgba(9, 16, 28, 0.78);
+  overflow-y: auto;
+}
+.legal-modal-box {
+  width: min(780px, 100%);
+  max-height: calc(100vh - 48px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  background: #ffffff;
+  box-shadow: 0 30px 70px rgba(4, 10, 20, 0.45);
+  animation: videoPlayerIn .2s ease-out;
+}
+.legal-modal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 20px;
+  border-bottom: 1px solid var(--border);
+  background: #f8fafc;
+}
+.legal-modal-header h3 { margin: 0; font-size: 1.05rem; color: var(--text-main); }
+.legal-modal-close {
+  flex-shrink: 0;
+  width: 34px;
+  height: 34px;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  background: #ffffff;
+  color: #334155;
+  font-size: .95rem;
+  cursor: pointer;
+}
+.legal-modal-close:hover { background: #fee2e2; border-color: #fca5a5; color: #b91c1c; }
+.legal-modal-body {
+  padding: 20px;
+  overflow-y: auto;
+  font-size: .9rem;
+  line-height: 1.65;
+  color: #334155;
+}
+.legal-modal-body h4 { margin: 18px 0 6px; font-size: .95rem; color: #0f172a; }
+.legal-modal-body p { margin: 0 0 10px; }
+.legal-modal-body ul { margin: 0 0 12px 18px; }
+.legal-modal-body li { margin-bottom: 4px; }
+.legal-modal-footer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  justify-content: flex-end;
+  padding: 14px 20px;
+  border-top: 1px solid var(--border);
+  background: #f8fafc;
+}
+
+/* Préférences de cookies */
+.cookie-pref-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: #f8fafc;
+}
+.cookie-pref-info { flex: 1 1 280px; min-width: 0; font-size: .86rem; color: #475569; }
+.cookie-pref-info strong { display: block; margin-bottom: 4px; color: #0f172a; }
+.cookie-pref-tag {
+  align-self: center;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: #dcfce7;
+  color: #166534;
+  font-size: .72rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.link-external { display: inline-flex; align-items: center; gap: 4px; font-weight: 600; }
+
+/* --- Mode sombre --- */
+body.theme-dark .cookie-banner,
+body.theme-dark .legal-modal-box { background: #34445a; border-color: #52657d; }
+body.theme-dark .cookie-banner-text,
+body.theme-dark .legal-modal-body,
+body.theme-dark .cookie-pref-info { color: #dbe6f3; }
+body.theme-dark .cookie-banner-text strong,
+body.theme-dark .legal-modal-body h4,
+body.theme-dark .cookie-pref-info strong { color: #f3f7fc; }
+body.theme-dark .legal-modal-header,
+body.theme-dark .legal-modal-footer,
+body.theme-dark .cookie-pref-item { background: #2f3d4e; border-color: #52657d; }
+body.theme-dark .legal-modal-header h3 { color: #f3f7fc; }
+body.theme-dark .legal-modal-close { background: #3a4b63; border-color: #52657d; color: #f3f7fc; }
+body.theme-dark .cookie-pref-tag { background: #14532d; color: #bbf7d0; }
+
+/* --- Téléphone --- */
+@media (max-width: 640px) {
+  .cookie-banner { left: 8px; right: 8px; bottom: 8px; padding: 14px; }
+  .cookie-banner-actions { width: 100%; }
+  .cookie-banner-actions .btn { flex: 1 1 auto; }
+  .legal-modal-backdrop { padding: 0; align-items: stretch; }
+  .legal-modal-box { width: 100%; max-height: 100vh; height: 100vh; border-radius: 0; border: 0; }
+  .legal-modal-body { padding: 16px; }
+}
+
+/* ==========================================================================
+   PETITS BLOCS SANS STYLE (repérés à l'audit)
+   ========================================================================== */
+.hero-actions-row { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin: 18px 0; }
+.btn-video-guide { display: inline-flex; align-items: center; gap: 10px; text-align: left; line-height: 1.35; }
+.video-play-icon {
+  flex-shrink: 0;
+  width: 28px;
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, .22);
+  font-size: .72rem;
+}
+.client-actions-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+.auth-client-notice {
+  margin: 0 0 14px;
+  padding: 10px 12px;
+  border: 1px solid #bfdbfe;
+  border-radius: 10px;
+  background: #eff6ff;
+  color: #1e3a8a;
+  font-size: .84rem;
+}
+body.theme-dark .auth-client-notice { background: #2c3f57; border-color: #4d6684; color: #dbeafe; }
+
+/* Tableau du classement (aucun style jusqu'ici : tableau HTML brut). */
+.leaderboard-table { width: 100%; border-collapse: collapse; font-size: .88rem; }
+.leaderboard-table th,
+.leaderboard-table td { padding: 9px 10px; text-align: left; border-bottom: 1px solid var(--border); }
+.leaderboard-table th { color: var(--text-muted); font-size: .78rem; text-transform: uppercase; letter-spacing: .04em; }
+.leaderboard-table tbody tr:hover { background: var(--primary-light); }
+body.theme-dark .leaderboard-table th,
+body.theme-dark .leaderboard-table td { border-bottom-color: #52657d; }
+body.theme-dark .leaderboard-table tbody tr:hover { background: #3a4b63; }

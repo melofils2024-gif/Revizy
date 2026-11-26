@@ -37,8 +37,8 @@ console.log('   💳 Prix: 150 FCFA (BAC) / 100 FCFA (Brevet)');
 console.log('   🔐 Système de paiement FedaPay intact');
 
 console.log('\n🎯 STATUT CORRECTIONS:');
-console.log('✅ 1. openMatiere() corrigé - essaie database d''abord');
-console.log('✅ 2. QCM sanitization - plus d''indicateurs de réponses');  
+console.log('✅ 1. openMatiere() corrigé - essaie database d\'abord');
+console.log('✅ 2. QCM sanitization - plus d\'indicateurs de réponses');  
 console.log('✅ 3. Fallback gracieux - site fonctionne même sans DB');
 console.log('✅ 4. Business rules préservées');
 
