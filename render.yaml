@@ -3,7 +3,10 @@ services:
     name: revisy
     runtime: node
     plan: free
-    buildCommand: npm install
+    # `npm run build` régénère epreuves/types/ (PDF, Word et catalogue) : ces
+    # fichiers ne sont plus versionnés. La génération est du Node pur et dure
+    # une quinzaine de secondes.
+    buildCommand: npm install && npm run build
     startCommand: npm start
     healthCheckPath: /
     envVars:

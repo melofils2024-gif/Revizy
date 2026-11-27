@@ -15,9 +15,10 @@ cache/
 epreuves/*
 !epreuves/sources-exemple.json
 
-# Les épreuves types sont des documents ORIGINAUX écrits par nous : le
-# serveur les sert en téléchargement direct, donc elles sont versionnées.
-!epreuves/types/
+# Les épreuves types sont des documents ORIGINAUX écrits par nous, mais ce
+# sont des fichiers GÉNÉRÉS (≈ 43 700 fichiers, ~290 Mo) : ils ne sont pas
+# versionnés. `npm run build` — donc chaque déploiement Render — les
+# reconstruit depuis tools/epreuves-types/ via tools/generer-epreuves-types.js.
 
 # Le manifeste des documents officiels indexés : des métadonnées et des
 # liens vers la source (aucun document n'est recopié) — versionné.

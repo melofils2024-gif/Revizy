@@ -797,19 +797,20 @@ Les **sujets officiels** passent par la base (chemins 1 à 3). Les **épreuves
 types**, elles, sont des sujets que **nous écrivons** : document original,
 donc libre de rediffusion, et distribuable directement.
 
-Elles sont servies **sans dépendre de Supabase** : le dépôt contient les
-fichiers, donc l'élève peut télécharger un sujet même si la migration n'est
-pas encore appliquée.
+Elles sont servies **sans dépendre de Supabase** : les fichiers sont
+reconstruits au build à partir de `tools/epreuves-types/`, donc l'élève peut
+télécharger un sujet même si la migration n'est pas encore appliquée.
 
 | Élément | Valeur |
 |---------|--------|
 | Contenu source | `tools/epreuves-types/contenu-*.js` (un fichier par matière) |
 | Générateur | `node tools/generer-epreuves-types.js` |
 | Sortie | `epreuves/types/*.pdf`, `epreuves/types/*.docx`, `epreuves/types/catalogue.json` |
+| Versionné ? | non : fichiers générés, ignorés par Git, reconstruits par `npm run build` à chaque déploiement |
 | Catalogue (API) | `GET /v1/epreuves-types` |
 | Téléchargement | `GET /v1/epreuves-types/<fichier>` (PDF en affichage, Word en pièce jointe) |
 | Sécurisation | liste blanche : seuls les fichiers déclarés dans `catalogue.json` sont servis ; nom strict, extension autorisée, `..` refusé |
-| Test | `node tools/test-epreuves-types.js` (19 contrôles, dont le refus de la traversée de chemin) |
+| Test | `node tools/test-epreuves-types.js` (32 contrôles : 401 sans session, traversée de chemin refusée) |
 
 Les générateurs PDF et Word sont écrits **en Node pur** (`tools/lib/pdf-mini.js`,
 `tools/lib/docx-mini.js`) : aucune dépendance, aucune installation Python ou
@@ -818,9 +819,10 @@ Chromium requise. Pour ajouter une épreuve type :
 1. écrire le contenu dans `tools/epreuves-types/contenu-<matière>.js` (blocs :
    `titre`, `sousTitre`, `texte`, `consigne`, `liste`, `tableau`) ;
 2. l'ajouter à `tools/epreuves-types/index.js` ;
-3. lancer `node tools/generer-epreuves-types.js` ;
-4. commiter les fichiers générés : **le catalogue est dans le dépôt**, le
-   serveur n'a pas besoin de le construire.
+3. lancer `node tools/generer-epreuves-types.js` (ou `npm run build`) ;
+4. ne rien commiter dans `epreuves/types/` : ces fichiers sont générés et
+   ignorés par Git. Le build Render (`npm run build`) les reconstruit à
+   chaque déploiement.
 
 > Un sujet d'examen officiel reste un document public : on peut le
 > **lier** (`source_url`) ou le déposer après vérification de la licence.
