@@ -4121,10 +4121,28 @@ async function handleGetChaptersForStudent(req, res) {
 // Natures d'épreuve acceptées par les routes du catalogue.
 const NATURES_EPREUVES = ['national', 'departemental', 'blanc'];
 
+// ── Épreuves : la connexion est obligatoire ──────────────────────────
+// Le catalogue et les fichiers d'épreuves ne sont servis qu'à un élève
+// connecté : sans jeton de session valide (Authorization: Bearer …), 401 et
+// rien d'autre. La vérification est côté serveur : cacher l'onglet dans le
+// navigateur ne suffit pas.
+async function exigerEleve(req, res) {
+  const entitlements = await getEntitlements(req);
+  if (!entitlements) {
+    sendJson(res, 401, {
+      success: false,
+      code: 'NON_AUTHENTIFIE',
+      error: 'Connexion requise pour accéder aux épreuves'
+    });
+    return null;
+  }
+  return entitlements;
+}
+
 // ── Épreuves types : documents originaux, servis SANS base de données ──
-// Ces sujets sont écrits par nous (document original) : l'élève peut les
-// télécharger librement. Le serveur ne sert que les fichiers listés dans
-// epreuves/types/catalogue.json (liste blanche).
+// Ces sujets sont écrits par nous (document original) : un élève connecté
+// peut les télécharger librement. Le serveur ne sert que les fichiers listés
+// dans epreuves/types/catalogue.json (liste blanche).
 /**
  * GET /v1/epreuves-types?classe=3e&serie=C&matiere=…&annee=…&type=…&page=1&limite=24
  *
@@ -4132,8 +4150,9 @@ const NATURES_EPREUVES = ['national', 'departemental', 'blanc'];
  * la réponse pesait 59 Mo. On filtre et on pagine côté serveur (24 documents
  * par défaut, 60 au maximum), avec le total et les facettes des menus.
  */
-function handleListerEpreuvesTypes(req, res) {
+async function handleListerEpreuvesTypes(req, res) {
   try {
+    if (!(await exigerEleve(req, res))) return;
     const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
     const lire = (nom, max) => sanitizeString(url.searchParams.get(nom) || '', max);
     const filtres = {
@@ -4183,8 +4202,9 @@ function handleListerEpreuvesTypes(req, res) {
   }
 }
 
-function handleTelechargerEpreuveType(req, res, nomFichier) {
+async function handleTelechargerEpreuveType(req, res, nomFichier) {
   try {
+    if (!(await exigerEleve(req, res))) return;
     epreuves.servirEpreuveType(req, res, nomFichier);
   } catch (error) {
     console.error('handleTelechargerEpreuveType error:', error);
@@ -4207,7 +4227,10 @@ function avecDelaiMaximum(promesse, ms, repli) {
 }
 
 // ── Épreuves : catalogue public (sujets gratuits, corrigés payants) ──
-async function handleGetEpreuves(req, res) {  try {
+async function handleGetEpreuves(req, res) {
+  try {
+    const entitlements = await exigerEleve(req, res);
+    if (!entitlements) return;
     const url = new URL(req.url, `http://${req.headers.host}`);
     const filtres = {
       pays: sanitizeString(url.searchParams.get('pays') || '', 3).toUpperCase(),
@@ -4231,8 +4254,6 @@ async function handleGetEpreuves(req, res) {  try {
       sendJson(res, 400, { success: false, error: 'nature invalide (national, departemental ou blanc)' });
       return;
     }
-
-    const entitlements = await getEntitlements(req);
 
     // Catalogue base : cache 30 s + délai maximal, sinon la requête en échec
     // (table absente) bloquait l'onglet une dizaine de secondes.
@@ -4452,6 +4473,7 @@ async function handleAdminGenererEpreuve(req, res) {
 // Une épreuve non payée ne renvoie JAMAIS d'URL : 402 et c'est tout.
 async function handleTelechargerEpreuve(req, res, epreuveId) {
   try {
+    if (!(await exigerEleve(req, res))) return;
     if (!validateUuid(epreuveId)) {
       sendJson(res, 400, { success: false, error: 'identifiant d\'épreuve invalide' });
       return;

@@ -124,12 +124,14 @@ async function testerUrl(url, delaiMs = 15000) {
     }
   }
 
-  // ── 5. Un téléchargement réel fonctionne-t-il ? ────────────────────────
+  // ── 5. Les épreuves sont-elles bien fermées aux visiteurs ? ────────────
+  // La connexion est obligatoire : sans jeton, le serveur doit répondre 401.
+  // (Un 200 signalerait que la protection a sauté.)
   if (!OFFLINE && documents.length) {
     const nom = (documents[0].formats || []).find(f => f.format === 'pdf');
     if (nom) {
       const r = await testerUrl(`${PROD}/v1/epreuves-types/${encodeURIComponent(nom.nom)}`, 20000);
-      control('un épreuve type se télécharge réellement', r.ok, 'critique', `HTTP ${r.status}`);
+      control('une épreuve type exige la connexion (401 sans jeton)', r.status === 401, 'critique', `HTTP ${r.status}`);
     }
   }
 

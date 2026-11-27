@@ -7,8 +7,10 @@
  * avec un faux serveur PostgREST à la place de Supabase.
  *
  * Ce qui est vérifié — c'est exactement la promesse faite à l'élève :
+ *   0. un visiteur SANS jeton est refusé (401) sur le catalogue comme sur les
+ *      fichiers : la connexion est obligatoire ;
  *   1. le catalogue liste les épreuves sans jamais exposer le fichier ;
- *   2. le SUJET gratuit se télécharge sans compte, dans le bon format ;
+ *   2. le SUJET gratuit se télécharge pour un élève connecté, dans le bon format ;
  *   3. le CORRIGÉ payant renvoie 402 et AUCUNE URL ni solution si l'élève
  *      n'a pas payé ;
  *   4. le corrigé se consulte et se télécharge une fois débloqué ;
@@ -423,9 +425,17 @@ async function patch(url, token, charge) {
   }
 
   if (pret) {
+    // ── 0. La connexion est obligatoire ─────────────────────────────
+    const catalogueAnonyme = await get(`${base}/v1/epreuves`);
+    test('le catalogue refuse un visiteur sans jeton (401)',
+      catalogueAnonyme.status === 401, `statut ${catalogueAnonyme.status}`);
+    const sujetAnonyme = await get(`${base}/v1/epreuves/${ID_SUJET}/telecharger`);
+    test('un fichier d\'épreuve refuse un visiteur sans jeton (401)',
+      sujetAnonyme.status === 401, `statut ${sujetAnonyme.status}`);
+
     // ── 1. Catalogue ────────────────────────────────────────────────
-    const catalogue = await get(`${base}/v1/epreuves`);
-    test('le catalogue répond 200', catalogue.status === 200, `statut ${catalogue.status}`);
+    const catalogue = await get(`${base}/v1/epreuves`, 'JETON_SANS_ACHAT');
+    test('le catalogue répond 200 à un élève connecté', catalogue.status === 200, `statut ${catalogue.status}`);
     const liste = catalogue.body.epreuves || [];
     test('le catalogue contient les 5 épreuves', liste.length === 5, `${liste.length} trouvées`);
     test('aucune épreuve n\'expose le chemin du fichier',
@@ -449,32 +459,32 @@ async function patch(url, token, charge) {
       liste.every(e => !e.solution), 'solution presente dans le catalogue');
 
     // ── 2. Filtres ──────────────────────────────────────────────────
-    const filtreType = await get(`${base}/v1/epreuves?type=sujet`);
+    const filtreType = await get(`${base}/v1/epreuves?type=sujet`, 'JETON_SANS_ACHAT');
     test('le filtre par type ne renvoie que les sujets',
       filtreType.body.epreuves.length === 3 && filtreType.body.epreuves.every(e => e.type === 'sujet'),
       `${filtreType.body.epreuves.length} résultats`);
-    const filtreMatiere = await get(`${base}/v1/epreuves?matiere=Physique`);
+    const filtreMatiere = await get(`${base}/v1/epreuves?matiere=Physique`, 'JETON_SANS_ACHAT');
     test('un filtre sans résultat renvoie un catalogue vide',
       Array.isArray(filtreMatiere.body.epreuves) && filtreMatiere.body.epreuves.length === 0);
-    const filtrePays = await get(`${base}/v1/epreuves?pays=BJ`);
+    const filtrePays = await get(`${base}/v1/epreuves?pays=BJ`, 'JETON_SANS_ACHAT');
     test('le filtre par pays fonctionne', filtrePays.body.epreuves.length === 5);
-    const filtreClasse = await get(`${base}/v1/epreuves?classe=Tle`);
+    const filtreClasse = await get(`${base}/v1/epreuves?classe=Tle`, 'JETON_SANS_ACHAT');
     test('le filtre par classe fonctionne',
       filtreClasse.body.epreuves.length === 5 && filtreClasse.body.epreuves.every(e => e.classe === 'Tle'),
       `${filtreClasse.body.epreuves.length} résultats`);
-    const filtreClasseSerie = await get(`${base}/v1/epreuves?classe=Tle&serie=C`);
+    const filtreClasseSerie = await get(`${base}/v1/epreuves?classe=Tle&serie=C`, 'JETON_SANS_ACHAT');
     test('le filtre classe + série fonctionne', filtreClasseSerie.body.epreuves.length === 5);
-    const filtreSerie = await get(`${base}/v1/epreuves?serie=A`);
+    const filtreSerie = await get(`${base}/v1/epreuves?serie=A`, 'JETON_SANS_ACHAT');
     test('le filtre par série exclut les autres séries', filtreSerie.body.epreuves.length === 0);
-    const filtreInvalide = await get(`${base}/v1/epreuves?niveau=maternelle`);
+    const filtreInvalide = await get(`${base}/v1/epreuves?niveau=maternelle`, 'JETON_SANS_ACHAT');
     test('un niveau invalide est rejeté (400)', filtreInvalide.status === 400, `statut ${filtreInvalide.status}`);
     test('les classes et séries disponibles alimentent les filtres',
       Array.isArray(catalogue.body.classes) && catalogue.body.classes.includes('Tle')
       && Array.isArray(catalogue.body.series) && catalogue.body.series.includes('C'));
 
-    // ── 3. Sujet gratuit : téléchargeable sans compte ──────────────
-    const sujet = await get(`${base}/v1/epreuves/${ID_SUJET}/telecharger`);
-    test('le sujet gratuit se télécharge sans être connecté', sujet.status === 200, `statut ${sujet.status}`);
+    // ── 3. Sujet gratuit : téléchargeable pour un élève connecté ────
+    const sujet = await get(`${base}/v1/epreuves/${ID_SUJET}/telecharger`, 'JETON_SANS_ACHAT');
+    test('le sujet gratuit se télécharge pour un élève connecté', sujet.status === 200, `statut ${sujet.status}`);
     test('le sujet est bien servi en PDF',
       String(sujet.headers.get('content-type')).includes('application/pdf')
       && String(sujet.body).startsWith('%PDF'), String(sujet.headers.get('content-type')));
@@ -482,7 +492,7 @@ async function patch(url, token, charge) {
       String(sujet.headers.get('content-disposition')).includes('sujet-test.pdf'));
 
     // ── 4. Multi-format : un Word se télécharge, pas ne s'affiche ───
-    const word = await get(`${base}/v1/epreuves/${ID_WORD}/telecharger`);
+    const word = await get(`${base}/v1/epreuves/${ID_WORD}/telecharger`, 'JETON_SANS_ACHAT');
     test('un sujet Word se télécharge', word.status === 200, `statut ${word.status}`);
     test('un Word est servi avec le bon type MIME',
       String(word.headers.get('content-type')).includes('wordprocessingml'), String(word.headers.get('content-type')));
@@ -491,7 +501,7 @@ async function patch(url, token, charge) {
       String(word.headers.get('content-disposition')));
 
     // ── 5. Corrigé payant : 402, aucune URL, aucune solution ───────
-    const corrigeAnon = await get(`${base}/v1/epreuves/${ID_CORRIGE}/telecharger`);
+    const corrigeAnon = await get(`${base}/v1/epreuves/${ID_CORRIGE}/telecharger`, 'JETON_SANS_ACHAT');
     test('le corrigé non payé renvoie 402', corrigeAnon.status === 402, `statut ${corrigeAnon.status}`);
     test('le 402 porte le code PAIEMENT_REQUIS', corrigeAnon.body.code === 'PAIEMENT_REQUIS');
     test('le 402 annonce le bon prix', corrigeAnon.body.price === 200);
@@ -538,7 +548,7 @@ async function patch(url, token, charge) {
     test('l\'admin accède au corrigé', corrigeAdmin.status === 200, `statut ${corrigeAdmin.status}`);
 
     // ── 9. Lien externe : révélé seulement après contrôle des droits ─
-    const externeAnon = await get(`${base}/v1/epreuves/${ID_EXTERNE}/telecharger`);
+    const externeAnon = await get(`${base}/v1/epreuves/${ID_EXTERNE}/telecharger`, 'JETON_SANS_ACHAT');
     test('le lien externe est refusé sans droits', externeAnon.status === 402,
       `statut ${externeAnon.status}`);
     const externeAchat = await get(`${base}/v1/epreuves/${ID_EXTERNE}/telecharger`, 'JETON_ACHETE');
@@ -548,17 +558,17 @@ async function patch(url, token, charge) {
       externeAchat.body.url === 'https://exemple.bj/corrige-2023.pdf');
 
     // ── 10. Remontée de dossier : neutralisée ───────────────────────
-    const traversee = await get(`${base}/v1/epreuves/${ID_TRAVERSEE}/telecharger`);
+    const traversee = await get(`${base}/v1/epreuves/${ID_TRAVERSEE}/telecharger`, 'JETON_ACHETE');
     test('une remontée de dossier est refusée (503)', traversee.status === 503,
       `statut ${traversee.status}`);
     test('la remontée ne renvoie pas le contenu du fichier visé',
       !String(traversee.body).includes('"revizy"'));
 
     // ── 11. Identifiants invalides ──────────────────────────────────
-    const idInvalide = await get(`${base}/v1/epreuves/pas-un-uuid/telecharger`);
+    const idInvalide = await get(`${base}/v1/epreuves/pas-un-uuid/telecharger`, 'JETON_SANS_ACHAT');
     test('un identifiant non-UUID est rejeté (400)', idInvalide.status === 400,
       `statut ${idInvalide.status}`);
-    const idInconnu = await get(`${base}/v1/epreuves/99999999-9999-4999-8999-999999999999/telecharger`);
+    const idInconnu = await get(`${base}/v1/epreuves/99999999-9999-4999-8999-999999999999/telecharger`, 'JETON_SANS_ACHAT');
     test('une épreuve inconnue renvoie 404', idInconnu.status === 404, `statut ${idInconnu.status}`);
 
     // ── 12. Le catalogue reflète les droits ────────────────────────

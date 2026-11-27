@@ -7448,9 +7448,16 @@ async function loadEpreuves() {
   params.set('limite', String(EPREUVES_PAGE_TAILLE));
 
   conteneur.innerHTML = '<p class="text-muted" style="padding:14px 0;">Chargement des épreuves…</p>';
+  // Les épreuves ne sont servies qu'à un élève connecté : sans jeton, inutile
+  // d'appeler le serveur (il répondrait 401).
+  const jeton = await getAccessToken();
+  if (!jeton) {
+    conteneur.innerHTML = `<p class="text-muted" style="padding:14px 0;">${escapeStr(T('epreuves.connexion'))}</p>`;
+    return;
+  }
   try {
-    const token = await getAccessToken();
-    const headers = token ? { Authorization: `Bearer ${token}` } : {};
+    const token = jeton;
+    const headers = { Authorization: `Bearer ${token}` };
 
     // Les deux sources partent en même temps : la page d'épreuves types
     // (quelques kilo-octets) s'affiche tout de suite, le catalogue de la
@@ -7504,7 +7511,10 @@ async function chargerEpreuvesTypes(page) {
     etatEpreuves.affichage = EPREUVES_PAGE_TAILLE;
   }
   try {
-    const reponse = await fetch(`${API_BASE_URL}/epreuves-types?${parametresEpreuves(pageDemandee).toString()}`);
+    const token = await getAccessToken();
+    const reponse = await fetch(`${API_BASE_URL}/epreuves-types?${parametresEpreuves(pageDemandee).toString()}`, {
+      headers: token ? { Authorization: `Bearer ${token}` } : {}
+    });
     const data = await reponse.json().catch(() => ({}));
     if (!reponse.ok || !data.success) return;
 
@@ -7583,8 +7593,8 @@ function renderSourcesEpreuves() {
         ? docs.map(d => {
             const formats = Array.isArray(d.formats) ? d.formats : [];
             const actions = formats.map(f => `
-              <a class="btn btn-primary" style="text-decoration:none; font-size:0.8rem; padding:7px 12px;"
-                 href="${escapeStr(`${API_BASE_URL}/epreuves-types/${encodeURIComponent(f.nom)}`)}" title="${escapeStr(T('epreuves.sourcesOuvrir'))}" download>📥 ${escapeStr((f.format || '').toUpperCase())}</a>`).join('');
+              <button class="btn btn-primary" style="font-size:0.8rem; padding:7px 12px;"
+                 onclick="telechargerEpreuveType(${jsArg(f.nom)}, ${jsArg((f.format || '').toUpperCase())})" title="${escapeStr(T('epreuves.sourcesOuvrir'))}">📥 ${escapeStr((f.format || '').toUpperCase())}</button>`).join('');
             return `
               <div style="padding:10px 12px; border:1px solid #e2e8f0; border-radius:10px; background:#fff;">
                 <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:4px;">
@@ -7726,9 +7736,9 @@ function renderEpreuves() {
       // sans paiement et sans déblocage. Un lien par format disponible.
       const formats = Array.isArray(e.formats) ? e.formats : [];
       action = formats.map(f => `
-        <a class="btn btn-primary" style="text-decoration:none; font-size:0.82rem; padding:8px 13px;"
-           href="${escapeStr(`${API_BASE_URL}/epreuves-types/${encodeURIComponent(f.nom)}`)}"
-           download>📥 ${escapeStr((f.format || '').toUpperCase())}</a>`).join('');
+        <button class="btn btn-primary" style="font-size:0.82rem; padding:8px 13px;"
+           onclick="telechargerEpreuveType(${jsArg(f.nom)}, ${jsArg((f.format || '').toUpperCase())})"
+           >📥 ${escapeStr((f.format || '').toUpperCase())}</button>`).join('');
     } else if (gratuit) {
       action = `<button class="btn btn-primary" onclick="telechargerEpreuve(${jsArg(e.id)})">📥 ${escapeStr(T('epreuves.telechargerSujet'))}</button>`;
     } else if (e.accessible) {
@@ -7790,8 +7800,47 @@ function ouvrirFichier(url) {
 }
 
 /**
+ * Télécharge un document d'épreuve type (PDF ou Word).
+ *
+ * Le serveur exige une session : le jeton part avec la requête, et un 401
+ * ramène l'élève à la connexion. Un simple lien <a download> ne peut pas
+ * envoyer d'en-tête, d'où ce téléchargement par fetch + blob.
+ */
+async function telechargerEpreuveType(nomFichier, libelle) {
+  const nom = String(nomFichier || '');
+  if (!nom) return;
+  try {
+    const token = await getAccessToken();
+    const reponse = await fetch(`${API_BASE_URL}/epreuves-types/${encodeURIComponent(nom)}`, {
+      headers: token ? { Authorization: `Bearer ${token}` } : {}
+    });
+    if (reponse.status === 401) {
+      alert(T('epreuves.connexion'));
+      go('auth');
+      return;
+    }
+    if (!reponse.ok) {
+      alert('Téléchargement impossible : ' + nom);
+      return;
+    }
+    const blob = await reponse.blob();
+    if (!blob.size) { alert('Fichier vide ou indisponible'); return; }
+    const url = URL.createObjectURL(blob);
+    const lien = document.createElement('a');
+    lien.href = url;
+    lien.download = nom;
+    lien.style.display = 'none';
+    document.body.appendChild(lien);
+    lien.click();
+    safeTimeout(() => { try { lien.remove(); URL.revokeObjectURL(url); } catch (e) { /* ignore */ } }, 30000);
+  } catch (e) {
+    alert('Téléchargement impossible : ' + (e.message || 'erreur réseau') + (libelle ? ' (' + libelle + ')' : ''));
+  }
+}
+
+/**
  * Télécharge une épreuve. Le serveur décide : 200 + fichier si l'élève a
- * les droits, 402 si le corrigé reste à acheter.
+ * les droits, 402 si le corrigé reste à acheter, 401 sans session.
  */
 async function telechargerEpreuve(epreuveId) {
   try {
@@ -7802,6 +7851,11 @@ async function telechargerEpreuve(epreuveId) {
 
     if (type.includes('application/json')) {
       const data = await reponse.json().catch(() => ({}));
+      if (reponse.status === 401) {
+        alert(data.error || T('epreuves.connexion'));
+        go('auth');
+        return;
+      }
       if (reponse.status === 402) {
         triggerPayEpreuve(epreuveId, data.titre || '', data.price || 0);
         return;

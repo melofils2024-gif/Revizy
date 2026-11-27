@@ -7,7 +7,10 @@
  * données (le catalogue des sujets officiels n'est pas encore migré).
  *
  * Vérifié :
- *   1. le catalogue liste les épreuves types (métadonnées + formats) ;
+ *   0. un visiteur SANS jeton est refusé (401) sur la liste comme sur les
+ *      fichiers : la connexion est obligatoire ;
+ *   1. le catalogue liste les épreuves types (métadonnées + formats) pour un
+ *      élève connecté ;
  *   2. le PDF se télécharge avec le bon Content-Type et un nom propre ;
  *   3. le Word se télécharge en pièce jointe ;
  *   4. une remontée de dossier (..) est neutralisée ;
@@ -28,6 +31,35 @@ process.chdir(RACINE);
 let ok = 0;
 let ko = 0;
 
+// Le serveur n'ouvre les épreuves qu'à une session valide : ce test démarre
+// une fausse API Supabase qui ne reconnaît qu'un jeton, comme /auth/v1/user.
+const JETON_ELEVE = 'jeton-eleve-de-test';
+const UTILISATEUR = {
+  id: '11111111-1111-4111-8111-111111111111',
+  email: 'eleve@example.com',
+  user_metadata: { name: 'Élève test' }
+};
+
+function fauxSupabase() {
+  return http.createServer((req, res) => {
+    const url = new URL(req.url, 'http://127.0.0.1');
+    const json = (code, data) => {
+      res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8' });
+      res.end(JSON.stringify(data));
+    };
+    const jeton = String(req.headers.authorization || '').replace(/^Bearer\s+/i, '').trim();
+    if (url.pathname === '/auth/v1/user') {
+      if (jeton === JETON_ELEVE) json(200, UTILISATEUR);
+      else json(401, { message: 'invalid token' });
+      return;
+    }
+    if (url.pathname === '/auth/v1/factors') { json(200, { factors: [] }); return; }
+    // PostgREST : aucune épreuve en base, aucune souscription. Le repli sur les
+    // épreuves types doit donc s'appliquer pour l'élève connecté.
+    json(200, []);
+  });
+}
+
 function test(nom, condition, detail = '') {
   if (condition) { ok++; console.log(`OK    | ${nom}`); }
   else { ko++; console.log(`KO    | ${nom}${detail ? ' -> ' + detail : ''}`); }
@@ -37,9 +69,10 @@ function test(nom, condition, detail = '') {
  * Requête HTTP via fetch (comme le reste des tests) : le corps est rendu
  * en Buffer pour pouvoir vérifier l'en-tête %PDF / PK.
  */
-async function requete(port, chemin, methode = 'GET') {
+async function requete(port, chemin, methode = 'GET', avecJeton = true) {
   try {
-    const res = await fetch(`http://127.0.0.1:${port}${chemin}`, { method: methode });
+    const entetes = avecJeton ? { Authorization: `Bearer ${JETON_ELEVE}` } : {};
+    const res = await fetch(`http://127.0.0.1:${port}${chemin}`, { method: methode, headers: entetes });
     const buffer = Buffer.from(await res.arrayBuffer());
     return {
       status: res.status,
@@ -56,8 +89,16 @@ async function requete(port, chemin, methode = 'GET') {
 
 (async () => {
   const port = 8099;
+  const supabase = fauxSupabase();
+  await new Promise((r) => supabase.listen(0, '127.0.0.1', r));
+  const portSupabase = supabase.address().port;
   const serveur = spawn(process.execPath, [path.join(RACINE, 'server.js')], {
-    env: Object.assign({}, process.env, { PORT: String(port), NODE_ENV: 'test' }),
+    env: Object.assign({}, process.env, {
+      PORT: String(port),
+      NODE_ENV: 'test',
+      SUPABASE_URL: `http://127.0.0.1:${portSupabase}`,
+      SUPABASE_ANON_KEY: 'cle-anon-de-test'
+    }),
     stdio: ['ignore', 'pipe', 'pipe']
   });
   serveur.stdout.on('data', () => { });
@@ -75,6 +116,19 @@ async function requete(port, chemin, methode = 'GET') {
     serveur.kill();
     process.exit(1);
   }
+
+  // 0. Sans jeton, rien n'est servi : la connexion est obligatoire.
+  const listeAnonyme = await requete(port, '/v1/epreuves-types', 'GET', false);
+  test('la liste des épreuves refuse un visiteur sans jeton', listeAnonyme.status === 401, 'HTTP ' + listeAnonyme.status);
+  const fichierAnonyme = await requete(port, '/v1/epreuves-types/bepc-3e-mathematiques-sujet.pdf', 'GET', false);
+  test('un fichier d\'épreuve refuse un visiteur sans jeton', fichierAnonyme.status === 401, 'HTTP ' + fichierAnonyme.status);
+  const catalogueAnonyme = await requete(port, '/v1/epreuves', 'GET', false);
+  test('le catalogue de la base refuse un visiteur sans jeton', catalogueAnonyme.status === 401, 'HTTP ' + catalogueAnonyme.status);
+  const jetonInvalide = await fetch(`http://127.0.0.1:${port}/v1/epreuves-types`, {
+    headers: { Authorization: 'Bearer jeton-bidon' }
+  });
+  test('un jeton invalide est refusé', jetonInvalide.status === 401, 'HTTP ' + jetonInvalide.status);
+  try { await jetonInvalide.text(); } catch (e) { /* ignore */ }
 
   // 1. Catalogue
   const catalogue = await requete(port, '/v1/epreuves-types');
@@ -176,6 +230,7 @@ async function requete(port, chemin, methode = 'GET') {
     `${listeBac.length} épreuve(s)`);
 
   serveur.kill();
+  supabase.close();
   console.log('\n====================================================');
   console.log(`${ok} test(s) réussi(s), ${ko} échec(s).`);
   process.exitCode = ko > 0 ? 1 : 0;
