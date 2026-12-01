@@ -6,8 +6,7 @@
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
-    "generer:epreuves": "node tools/generer-epreuves-types.js",
-    "build": "npm run generer:epreuves"
+    "build": "node tools/generer-epreuves-types.js"
   },
   "engines": {
     "node": ">=18"

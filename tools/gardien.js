@@ -128,9 +128,9 @@ async function testerUrl(url, delaiMs = 15000) {
   // La connexion est obligatoire : sans jeton, le serveur doit répondre 401.
   // (Un 200 signalerait que la protection a sauté.)
   if (!OFFLINE && documents.length) {
-    const nom = (documents[0].formats || []).find(f => f.format === 'pdf');
-    if (nom) {
-      const r = await testerUrl(`${PROD}/v1/epreuves-types/${encodeURIComponent(nom.nom)}`, 20000);
+    const formatPdf = (documents[0].formats || []).find(f => f.format === 'pdf');
+    if (formatPdf) {
+      const r = await testerUrl(`${PROD}/v1/epreuves-types/${encodeURIComponent(formatPdf.nom)}`, 20000);
       control('une épreuve type exige la connexion (401 sans jeton)', r.status === 401, 'critique', `HTTP ${r.status}`);
     }
   }

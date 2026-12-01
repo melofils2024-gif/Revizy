@@ -128,7 +128,6 @@ async function requete(port, chemin, methode = 'GET', avecJeton = true) {
     headers: { Authorization: 'Bearer jeton-bidon' }
   });
   test('un jeton invalide est refusé', jetonInvalide.status === 401, 'HTTP ' + jetonInvalide.status);
-  try { await jetonInvalide.text(); } catch (e) { /* ignore */ }
 
   // 1. Catalogue
   const catalogue = await requete(port, '/v1/epreuves-types');
