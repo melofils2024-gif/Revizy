@@ -31,13 +31,25 @@
   async function ejecterSiAutomatisation() {
     const signaux = signauxAutomatisation();
     const grave = signaux.some(s => s === 'navigator.webdriver' || s === 'user-agent automatisé');
-    // Un seul signal grave ne suffit pas : un navigateur ancien ou durci ne
-    // doit jamais être éjecté par erreur.
-    if (!grave || signaux.length < 2) return false;
+    // `navigator.webdriver` n'est vrai que sous pilotage (Playwright,
+    // Puppeteer, Selenium…) et un User-Agent headless n'existe chez aucun
+    // humain : l'un OU l'autre suffit. Exiger un second signal laissait
+    // passer un Chromium piloté dont les greffons et les langues sont
+    // normaux (constaté avec Playwright). Les signaux faibles (greffons,
+    // dimensions) ne déclenchent jamais seuls.
+    if (!grave) return false;
     try {
+      // Le serveur ne revoque que ce qu'il peut identifier : sans le jeton de
+      // session, la requete serait refusee (401) et les validations admin
+      // resteraient valides. On joint donc le jeton, comme les autres appels.
+      const session = await withTimeout(getSession(), 2500, null);
+      const headers = { 'Content-Type': 'application/json' };
+      if (session && session !== '__timeout__' && session.access_token) {
+        headers.Authorization = `Bearer ${session.access_token}`;
+      }
       await fetchWithTimeout(`${API_BASE_URL}/admin/eject`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         body: JSON.stringify({ signaux })
       }, 5000);
     } catch (_) {}
