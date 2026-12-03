@@ -2300,7 +2300,13 @@ function partsToText(parts) {
  */
 async function genererQuestionsAvecIA({ subjectName, classeLabel, programmeBlock, count, options = {}, ctx }) {
   const context = ctx || CONTEXTS[DEFAULT_CODE];
-  const wanted = Math.min(Math.max(parseInt(count, 10) || 100, 5), 100);
+  // Jusqu'à 500 questions par banque. Un seul appel ne peut pas les produire
+  // (limite de tokens en sortie) : on génère par lots de 100, la taille déjà
+  // éprouvée, et on complète jusqu'à la quantité demandée. Chaque lot garde
+  // donc son propre budget de tokens (32 768) et le modèle ne tronque pas
+  // silencieusement la fin du JSON. 500 questions = 5 appels au modèle.
+  const wanted = Math.min(Math.max(parseInt(count, 10) || 100, 5), 500);
+  const TAILLE_LOT = 100;
 
   if (!GEMINI_API_KEYS.length) {
     return { ok: false, questions: [], demande: wanted, raison: 'ia_absente', retryDansSecondes: null };
@@ -2309,64 +2315,59 @@ async function genererQuestionsAvecIA({ subjectName, classeLabel, programmeBlock
     return { ok: false, questions: [], demande: wanted, raison: 'cle_refusee', retryDansSecondes: null };
   }
 
-  const prompt = buildQuizBankPrompt(subjectName, classeLabel, programmeBlock, wanted, options, context);
+  let questions = [];
+  const dejaVues = new Set();
 
-  const result = await callGemini({
-    contents: [{ parts: [{ text: prompt }] }],
-    generationConfig: { temperature: 0.4, maxOutputTokens: 32768, responseMimeType: 'application/json' }
-  }, GEMINI_TIMEOUT_COURSE_MS);
+  while (questions.length < wanted) {
+    const lot = Math.min(TAILLE_LOT, wanted - questions.length);
+    const prompt = buildQuizBankPrompt(subjectName, classeLabel, programmeBlock, lot, questions.length ? {
+      supplement: true,
+      dejaVues: Array.from(dejaVues).slice(-40)
+    } : options, context);
 
-  if (!result.ok) {
-    const quotaExhausted = Boolean(result.quotaExhausted);
-    return {
-      ok: false,
-      questions: [],
-      demande: wanted,
-      raison: result.invalidKey ? 'cle_refusee' : (quotaExhausted ? 'quota' : 'ai_busy'),
-      retryDansSecondes: result.retryDansSecondes || null
-    };
-  }
-
-  const text = result.data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
-  const parsed = extractJson(text);
-  let questions = normalizeQuestions(parsed.questions, context);
-
-  if (!questions.length) {
-    return { ok: false, questions: [], demande: wanted, raison: 'aucune-question', retryDansSecondes: null };
-  }
-
-  // L'IA peut livrer moins que la quantité demandée (limite de tokens).
-  // On ne relance une passe de complément que si l'écart est important :
-  // le quota gratuit est de 20 requêtes par JOUR et par modèle, chaque
-  // appel supplémentaire compte.
-  const seuilComplement = Math.ceil(wanted * 0.8);
-  if (questions.length < seuilComplement) {
-    const missing = wanted - questions.length;
-    try {
-      const dejaVues = new Set(questions.map(q => (q.question || '').toLowerCase().trim()).filter(Boolean));
-      const complement = buildQuizBankPrompt(subjectName, classeLabel, programmeBlock, missing, {
-        supplement: true,
-        dejaVues: Array.from(dejaVues).slice(0, 40)
-      }, context);
-      const res2 = await callGemini({
-        contents: [{ parts: [{ text: complement }] }],
-        generationConfig: { temperature: 0.6, maxOutputTokens: 32768, responseMimeType: 'application/json' }
-      }, GEMINI_TIMEOUT_COURSE_MS, 90000);
-
-      if (res2.ok) {
-        const parsed2 = extractJson(res2.data?.candidates?.[0]?.content?.parts?.[0]?.text || '');
-        const extra = normalizeQuestions(parsed2.questions, context)
-          .filter(q => q.question && !dejaVues.has(q.question.toLowerCase().trim()));
-        if (extra.length) {
-          questions = questions.concat(extra).slice(0, wanted);
-        }
+    const result = await callGemini({
+      contents: [{ parts: [{ text: prompt }] }],
+      generationConfig: {
+        temperature: questions.length ? 0.6 : 0.4,
+        maxOutputTokens: 32768,
+        responseMimeType: 'application/json'
       }
-    } catch (e) {
-      console.warn('Complément banque d’exercices:', e.message);
+    }, GEMINI_TIMEOUT_COURSE_MS);
+
+    if (!result.ok) {
+      if (!questions.length) {
+        const quotaExhausted = Boolean(result.quotaExhausted);
+        return {
+          ok: false,
+          questions: [],
+          demande: wanted,
+          raison: result.invalidKey ? 'cle_refusee' : (quotaExhausted ? 'quota' : 'ai_busy'),
+          retryDansSecondes: result.retryDansSecondes || null
+        };
+      }
+      // Un lot déjà obtenu reste exploitable : on ne jette pas la banque
+      // partielle parce que le complément a échoué.
+      console.warn('Complément banque d’exercices indisponible:', result.status);
+      break;
+    }
+
+    const text = result.data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+    const parsed = extractJson(text);
+    const nouvelles = normalizeQuestions(parsed.questions, context)
+      .filter(q => q.question && !dejaVues.has(q.question.toLowerCase().trim()));
+
+    if (!nouvelles.length) {
+      if (!questions.length) {
+        return { ok: false, questions: [], demande: wanted, raison: 'aucune-question', retryDansSecondes: null };
+      }
+      break;
+    }
+
+    for (const q of nouvelles) {
+      dejaVues.add(q.question.toLowerCase().trim());
+      if (questions.length < wanted) questions.push(q);
     }
   }
-
-  questions = questions.slice(0, wanted);
 
   return { ok: true, questions, demande: wanted, raison: null, retryDansSecondes: null };
 }
@@ -2384,7 +2385,7 @@ async function handleQuizBank(req, res) {
   const niveau = cleanText(body.niveau, 10).toLowerCase();
   const classe = cleanText(body.classe || '', 20);
   const serie = cleanText(body.serie || '', 2).toUpperCase();
-  const wanted = Math.min(Math.max(parseInt(body.count, 10) || 100, 5), 100);
+  const wanted = Math.min(Math.max(parseInt(body.count, 10) || 100, 5), 500);
   const ctx = contextFromRequest(req, body);
 
   const erreurParametres = parametresInvalides(ctx, niveau, subjectName, serie, classe);

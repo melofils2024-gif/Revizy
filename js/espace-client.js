@@ -103,10 +103,10 @@
     return session ? { Authorization: `Bearer ${session.access_token}` } : {};
   }
 
-  async function fetchJson(path, opts = {}) {
+  async function fetchJson(path, opts = {}, timeoutMs = 12000) {
     try {
       const headers = Object.assign({ 'Content-Type': 'application/json' }, await authHeaders(), opts.headers || {});
-      const res = await fetchWithTimeout(`${API_BASE_URL}${path}`, Object.assign({}, opts, { headers }), 12000);
+      const res = await fetchWithTimeout(`${API_BASE_URL}${path}`, Object.assign({}, opts, { headers }), timeoutMs);
       let data = null;
       try { data = await res.json(); } catch (_) {}
       return { ok: res.ok, status: res.status, data };
@@ -526,7 +526,9 @@
     const btn = $('#quizLoadBtn'); const btn2 = $('#quizRefreshBtn'); if (btn) btn.disabled = true; if (btn2) btn2.disabled = true;
     try {
       const body = { subjectName: subject, niveau, classe, serie, count, force, pays };
-      const r = await fetchJson('/ai/quiz-bank', { method: 'POST', body: JSON.stringify(body) });
+      // La banque est générée par lots de 100 (jusqu'à 5 appels au modèle pour
+      // 500 questions) : le délai client doit couvrir toute la génération.
+      const r = await fetchJson('/ai/quiz-bank', { method: 'POST', body: JSON.stringify(body) }, 600000);
       const questions = r && r.data && Array.isArray(r.data.questions) ? r.data.questions.map((e,i)=>normalizeExercise(e,i)).filter(Boolean) : [];
       if (questions.length) {
         renderQuizList(questions);
