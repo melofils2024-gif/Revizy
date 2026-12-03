@@ -1124,3 +1124,104 @@ https://revisy.onrender.com/robots.txt
 https://revisy.onrender.com/sitemap.xml
 https://revisy.onrender.com/cours/mathematiques-terminale-serie-c.html
 ```
+
+---
+
+## E-mails de double validation admin (Resend)
+
+La connexion au back-office est protégée par une **double validation par e-mail** :
+les deux adresses de `ADMIN_EMAILS` reçoivent chacune leur lien nominatif, et
+l'accès n'est ouvert qu'après les deux clics. Par défaut le comportement est
+**fail-closed** : si l'e-mail ne part pas, l'accès admin est refusé.
+
+### Variables à renseigner (dashboard Render → Environment)
+
+| Variable | Valeur | Rôle |
+|----------|--------|------|
+| `ADMIN_LOGIN_APPROVAL_REQUIRED` | `on` | Active la double validation (défaut) |
+| `ADMIN_APPROVAL_FAIL_CLOSED` | `on` | Refuse l'accès si l'e-mail n'a pas pu être envoyé |
+| `ADMIN_APPROVAL_TTL_MINUTES` | `10` | Durée de validité des liens (2 à 60) |
+| `ADMIN_APPROVAL_EMAIL_PROVIDER` | `resend` | Fournisseur d'envoi |
+| `RESEND_API_KEY` | `re_...` | Clé API Resend (**secret**) |
+| `MAIL_FROM` | `Revisy <no-reply@votre-domaine>` | Expéditeur (**domaine vérifié dans Resend obligatoire**) |
+| `ADMIN_APPROVAL_EMAIL_PROVIDER` = `console` | (développement seulement) | Écrit les liens dans les logs |
+
+`ADMIN_APPROVAL_OWNER_EMAILS` est optionnel : par défaut, les deux adresses de
+`ADMIN_EMAILS` sont utilisées. Il faut **deux adresses distinctes**, sinon la
+double validation est impossible et l'échec est fail-closed.
+
+### Mise en service
+
+1. Créer un compte Resend, vérifier le domaine expéditeur (enregistrements
+   SPF et DKIM chez le registrar) — sans cette étape, l'API répond **403**.
+2. Créer une clé API (`re_...`) et la coller dans `RESEND_API_KEY` sur Render.
+3. Renseigner `MAIL_FROM` avec une adresse de ce domaine vérifié.
+4. Redéployer, puis vérifier dans les logs Render la ligne de diagnostic :
+
+   ```
+   [ADMIN_APPROVAL] E-mails d'approbation via Resend — expéditeur « … », destinataires : …
+   ```
+
+   Les cas dégradés sont journalisés explicitement : clé manquante, mode
+   console, ou aucun fournisseur (la connexion admin restera bloquée).
+
+### Envoi de contrôle (avant de tester la connexion admin)
+
+```bash
+curl -sS https://api.resend.com/emails \
+  -H "Authorization: Bearer $RESEND_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"from":"'"$MAIL_FROM"'","to":["votre-adresse@exemple.com"],"subject":"Revisy — test Resend","text":"Test d envoi"}'
+```
+
+Une réponse `{"id":"..."}` confirme le domaine et la clé. Un `403` indique un
+domaine non vérifié, un `401` une clé invalide.
+
+### En cas d'échec d'envoi
+
+Le serveur journalise l'erreur (`[ADMIN_APPROVAL] Resend a refusé l’envoi : 403 …`),
+déclenche une alerte de sécurité `admin_approval_email_echec`, inscrit
+`emailError` dans `admin_login_approvals.details` et bloque l'accès admin.
+`RESEND_TIMEOUT_MS` (défaut 10 000 ms) borne l'attente : un Resend injoignable
+ne fige jamais la connexion.
+
+---
+
+## Vérifier les migrations 20 et 21
+
+À exécuter dans **Supabase → SQL Editor** (lecture seule) :
+
+```sql
+-- MIGRATION_20 : la table des demandes d'approbation existe-t-elle ?
+select to_regclass('public.admin_login_approvals') as migration_20_table;
+
+-- MIGRATION_20 : la policy de refus d'accès direct est-elle en place ?
+select polname, cmd
+from pg_policies
+where schemaname = 'public' and tablename = 'admin_login_approvals';
+
+-- MIGRATION_21 : le trigger anti-escalade de rôle existe-t-il ?
+select tgname, tgenabled
+from pg_trigger
+where tgrelid = 'public.profiles'::regclass
+  and tgname = 'trg_protect_profile_role_changes';
+
+-- MIGRATION_21 : la fonction du trigger existe-t-elle ?
+select proname
+from pg_proc
+where proname = 'protect_profile_role_changes';
+```
+
+Résultat attendu : `admin_login_approvals` non nul, une policy
+`admin_login_approvals_no_direct_access`, une ligne de trigger, une ligne de
+fonction. Si un élément manque, coller le fichier correspondant
+(`migrations/MIGRATION_20_admin_login_approvals.sql` ou
+`migrations/MIGRATION_21_protect_profile_roles.sql`) dans le SQL Editor et
+l'exécuter. Les deux scripts sont idempotents (`if not exists`,
+`create or replace`, `drop trigger if exists`).
+
+Pour **révoquer** la migration 21 si elle gênait une opération de maintenance :
+
+```sql
+drop trigger if exists trg_protect_profile_role_changes on public.profiles;
+```

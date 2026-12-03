@@ -4923,6 +4923,10 @@ const ADMIN_APPROVAL_OWNER_EMAILS = (process.env.ADMIN_APPROVAL_OWNER_EMAILS || 
   .split(',').map(s => s.trim().toLowerCase()).filter(Boolean);
 const ADMIN_APPROVAL_EMAIL_PROVIDER = String(process.env.ADMIN_APPROVAL_EMAIL_PROVIDER || '').trim().toLowerCase(); // resend | console | ''
 const RESEND_API_KEY = String(process.env.RESEND_API_KEY || '').trim();
+// Un envoi d'e-mail d'approbation ne doit jamais bloquer la connexion admin :
+// au-delà de ce délai, on considère Resend injoignable et on échoue proprement
+// (fail-closed, avec un message explicite).
+const RESEND_TIMEOUT_MS = Math.max(2000, Math.min(30000, Number(process.env.RESEND_TIMEOUT_MS || 10000)));
 const MAIL_FROM = String(process.env.MAIL_FROM || process.env.SMTP_FROM || 'Revisy <no-reply@revisy.app>').trim();
 const ADMIN_APPROVAL_DEV_ECHO = String(process.env.ADMIN_APPROVAL_DEV_ECHO || '').toLowerCase() === 'on';
 const adminApprovalMem = new Map(); // fallback mémoire {id -> record}
@@ -5125,18 +5129,45 @@ async function sendApprovalEmail({ to, approver, adminEmail, ip, userAgent, appr
   }
 
   if (ADMIN_APPROVAL_EMAIL_PROVIDER === 'resend') {
-    if (!RESEND_API_KEY) return { ok: false, error: 'RESEND_API_KEY manquant' };
-    const resp = await fetch('https://api.resend.com/emails', {
-      method: 'POST',
-      headers: { 'Authorization': `Bearer ${RESEND_API_KEY}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ from: MAIL_FROM, to: recipients, subject, text, html })
-    });
-    const data = await resp.json().catch(() => ({}));
-    if (!resp.ok) return { ok: false, error: (data && (data.message || data.error)) || `HTTP ${resp.status}` };
-    return { ok: true, provider: 'resend', id: data.id || null };
+    if (!RESEND_API_KEY) return { ok: false, provider: 'resend', error: 'RESEND_API_KEY manquant' };
+    const control = new AbortController();
+    const minuteur = setTimeout(() => control.abort(), RESEND_TIMEOUT_MS);
+    let resp = null;
+    let data = {};
+    try {
+      resp = await fetch('https://api.resend.com/emails', {
+        method: 'POST',
+        headers: {
+          'Authorization': `Bearer ${RESEND_API_KEY}`,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({ from: MAIL_FROM, to: recipients, subject, text, html }),
+        signal: control.signal
+      });
+      data = await resp.json().catch(() => ({}));
+    } catch (e) {
+      const raison = e && e.name === 'AbortError'
+        ? `délai dépassé (${RESEND_TIMEOUT_MS} ms)`
+        : ((e && e.message) || 'erreur réseau');
+      console.warn('[ADMIN_APPROVAL] Resend injoignable :', raison);
+      return { ok: false, provider: 'resend', error: `Resend injoignable : ${raison}` };
+    } finally {
+      clearTimeout(minuteur);
+    }
+    if (!resp.ok) {
+      const erreur = (data && (data.message || data.error)) || `HTTP ${resp.status}`;
+      // Cas typique : domaine de MAIL_FROM non vérifié dans Resend (403) ou
+      // clé révoquée (401). Le statut est journalisé pour ne pas chercher à
+      // l'aveugle dans le dashboard.
+      console.warn('[ADMIN_APPROVAL] Resend a refusé l’envoi :', resp.status, erreur);
+      return { ok: false, provider: 'resend', status: resp.status, error: erreur };
+    }
+    const id = (data && data.id) || null;
+    console.info('[ADMIN_APPROVAL] E-mail d’approbation envoyé via Resend', id ? `(id ${id})` : '');
+    return { ok: true, provider: 'resend', id };
   }
 
-  return { ok: false, error: 'Fournisseur email non configuré (ADMIN_APPROVAL_EMAIL_PROVIDER)' };
+  return { ok: false, error: 'Fournisseur email non configuré : renseigner ADMIN_APPROVAL_EMAIL_PROVIDER=resend + RESEND_API_KEY + MAIL_FROM' };
 }
 
 /**
@@ -7611,6 +7642,32 @@ async function auditerAdminsNonAutorises() {
   }
 }
 
+/**
+ * Diagnostic de configuration des e-mails d'approbation, journalisé une fois
+ * au démarrage. Sans fournisseur, la double validation est inutilisable
+ * (fail-closed) : mieux vaut le voir dans les logs Render au déploiement que
+ * le découvrir en tentant de se connecter au back-office.
+ */
+function diagnosticEmailApprobation() {
+  if (!ADMIN_LOGIN_APPROVAL_REQUIRED) {
+    console.warn('[ADMIN_APPROVAL] Double validation désactivée (ADMIN_LOGIN_APPROVAL_REQUIRED=off).');
+    return;
+  }
+  if (ADMIN_APPROVAL_EMAIL_PROVIDER === 'resend') {
+    if (!RESEND_API_KEY) {
+      console.error('[ADMIN_APPROVAL] ADMIN_APPROVAL_EMAIL_PROVIDER=resend sans RESEND_API_KEY : aucun e-mail ne partira et la connexion admin restera bloquée (fail-closed).');
+      return;
+    }
+    console.info(`[ADMIN_APPROVAL] E-mails d’approbation via Resend — expéditeur « ${MAIL_FROM} », destinataires : ${ownersApprobateurs().join(', ') || 'aucun'}.`);
+    return;
+  }
+  if (ADMIN_APPROVAL_EMAIL_PROVIDER === 'console') {
+    console.warn('[ADMIN_APPROVAL] Mode console : les liens d’approbation seront écrits dans les logs (à réserver au développement).');
+    return;
+  }
+  console.error('[ADMIN_APPROVAL] Aucun fournisseur d’e-mail configuré (ADMIN_APPROVAL_EMAIL_PROVIDER) : la connexion admin restera bloquée en fail-closed.');
+}
+
 // Le serveur n'est démarré que s'il est exécuté directement : les fonctions
 // pures restent testables (voir tools/test-serveur.js).
 if (require.main === module) {
@@ -7620,6 +7677,8 @@ if (require.main === module) {
     try { securite.purger(); } catch (e) { /* sans importance */ }
   }, 5 * 60 * 1000);
   purgeSecurite.unref();
+
+  diagnosticEmailApprobation();
 
   // Audit périodique: rétrograder tout compte admin hors allowlist officielle.
   const auditAdmins = () => { auditerAdminsNonAutorises().catch((e) => console.warn('[SECURITE] Audit admins:', e && e.message)); };
@@ -7653,6 +7712,7 @@ module.exports = {
   etatQuotaIA,
   budgetIA: budgetPourCle,
   cacheDisque,
+  envoyerEmailApprobation: sendApprovalEmail,
   app,
   server
 };
