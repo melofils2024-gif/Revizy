@@ -146,6 +146,23 @@ Le projet est un **service web Node** (`npm start` → `server.js`), pas un site
 | `AI_CACHE_TTL_JOURS` | Optionnel, défaut `30` : durée de vie du cache IA sur disque (`cache/`) |
 | `AI_CACHE_DIR` | Optionnel, défaut `cache/` : dossier du cache IA sur disque |
 | `AI_CACHE_MEMOIRE_MINUTES` | Optionnel, défaut `720` (12 h) : durée de vie du cache IA en mémoire |
+| `AI_QUIZ_BANK_BUDGET_MS` | Optionnel, défaut `480000` (8 min) : durée maximale d'une génération de banque d'exercices (jusqu'à 5 lots de 100 questions). Au-delà, la banque partielle déjà générée est renvoyée |
+
+### Générations longues (banque de 500 questions)
+
+Une banque complète enchaîne 5 lots de 100 questions : en pratique 3 à 5 min,
+8 min au pire (plafond `AI_QUIZ_BANK_BUDGET_MS`). Ce délai est toléré de bout
+en bout :
+
+| Étage | Limite | Conséquence |
+|---|---|---|
+| Node (`server.js`) | `requestTimeout` 300 s ne borne que la **réception** de la requête, pas la durée du handler ; aucun `res.setTimeout` ni `server.timeout` | la réponse longue n'est pas coupée |
+| Render | réponse HTTP jusqu'à **100 min** (proxy) | 8 min passent sans coupure |
+| Navigateur (`js/espace-client.js`) | `fetchJson` de la banque : 600 000 ms | couvre le plafond serveur avec marge |
+
+Point de vigilance : un **redéploiement** (ou un redémarrage de l'instance)
+pendant la génération tue la requête en cours ; la banque partielle n'est alors
+pas enregistrée et doit être relancée.
 
 ## Sécurité des paiements
 

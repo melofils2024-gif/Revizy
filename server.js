@@ -2307,6 +2307,13 @@ async function genererQuestionsAvecIA({ subjectName, classeLabel, programmeBlock
   // silencieusement la fin du JSON. 500 questions = 5 appels au modèle.
   const wanted = Math.min(Math.max(parseInt(count, 10) || 100, 5), 500);
   const TAILLE_LOT = 100;
+  // Durée totale bornée : chaque lot peut consommer jusqu'à 2 × le délai d'un
+  // appel (220 s par défaut), soit ~18 min pour 5 lots. On plafonne la banque
+  // entière à 8 min pour rester sous l'attente du navigateur (10 min, voir
+  // js/espace-client.js) : une génération anormalement lente renvoie la banque
+  // partielle déjà obtenue au lieu de laisser le client abandonner.
+  const BUDGET_TOTAL_MS = Number(process.env.AI_QUIZ_BANK_BUDGET_MS) || 480000;
+  const finGeneration = Date.now() + BUDGET_TOTAL_MS;
 
   if (!GEMINI_API_KEYS.length) {
     return { ok: false, questions: [], demande: wanted, raison: 'ia_absente', retryDansSecondes: null };
@@ -2319,6 +2326,11 @@ async function genererQuestionsAvecIA({ subjectName, classeLabel, programmeBlock
   const dejaVues = new Set();
 
   while (questions.length < wanted) {
+    const restant = finGeneration - Date.now();
+    if (restant <= 0) {
+      console.warn(`Budget de ${Math.round(BUDGET_TOTAL_MS / 1000)} s épuisé — banque partielle de ${questions.length} question(s) renvoyée`);
+      break;
+    }
     const lot = Math.min(TAILLE_LOT, wanted - questions.length);
     const prompt = buildQuizBankPrompt(subjectName, classeLabel, programmeBlock, lot, questions.length ? {
       supplement: true,
@@ -2332,11 +2344,14 @@ async function genererQuestionsAvecIA({ subjectName, classeLabel, programmeBlock
         maxOutputTokens: 32768,
         responseMimeType: 'application/json'
       }
-    }, GEMINI_TIMEOUT_COURSE_MS);
+    }, GEMINI_TIMEOUT_COURSE_MS, Math.min(GEMINI_TIMEOUT_COURSE_MS * 2, restant));
 
     if (!result.ok) {
       if (!questions.length) {
-        const quotaExhausted = Boolean(result.quotaExhausted);
+        // 429 = quota/limite atteint côté Google (même quand notre propre
+        // budget ne s'est pas encore déclenché) : c'est bien AI_QUOTA, pas
+        // une simple indisponibilité passagère.
+        const quotaExhausted = Boolean(result.quotaExhausted) || result.status === 429;
         return {
           ok: false,
           questions: [],
@@ -2459,13 +2474,16 @@ async function handleQuizBank(req, res) {
 
     if (!gen.ok) {
       if (sendExisting()) return;
-      const quotaExhausted = Boolean(gen.rationale === 'quota');
-      sendJson(res, (gen.rationale === 'cle_refusee' || quotaExhausted) ? 503 : 502, {
+      // genererQuestionsAvecIA renvoie « raison » (et non « rationale ») :
+      // sans ce nom exact, les codes AI_KEY_INVALID et AI_QUOTA ne
+      // remontaient jamais en 503 (tout tombait en AI_BUSY / 502).
+      const quotaExhausted = Boolean(gen.raison === 'quota');
+      sendJson(res, (gen.raison === 'cle_refusee' || quotaExhausted) ? 503 : 502, {
         success: false,
-        code: gen.rationale === 'cle_refusee' ? 'AI_KEY_INVALID' : (quotaExhausted ? 'AI_QUOTA' : 'AI_BUSY'),
+        code: gen.raison === 'cle_refusee' ? 'AI_KEY_INVALID' : (quotaExhausted ? 'AI_QUOTA' : 'AI_BUSY'),
         quotaExhausted,
         retryDansSecondes: gen.retryDansSecondes || null,
-        error: gen.rationale === 'cle_refusee'
+        error: gen.raison === 'cle_refusee'
           ? 'Service IA indisponible (clé API refusée par Google)'
           : (quotaExhausted
             ? 'Quotidien IA atteint : exercices locaux utilisés'
@@ -2896,7 +2914,10 @@ async function handleChapterExercises(req, res) {
 
   if (!gen.ok) {
     if (sendCached()) return;
-    sendLocal(gen.rationale === 'quota' ? 'quota' : (gen.rationale === 'aucun-exercice' ? 'aucun-exercice' : 'generation-failed'), gen.retryDansSecondes);
+    // genererExercicesChapitreAvecIA renvoie « raison » : avec « rationale »
+    // le repli tombait toujours sur « generation-failed », même quand le
+    // quota était épuisé.
+    sendLocal(gen.raison === 'quota' ? 'quota' : (gen.raison === 'aucun-exercice' ? 'aucun-exercice' : 'generation-failed'), gen.retryDansSecondes);
     return;
   }
 
@@ -3441,12 +3462,15 @@ async function handleGenerateCourse(req, res) {
     const gen = await genererChapitresAvecIA({ subjectName, niveau, serie, sequences, parts, ctx });
 
     if (!gen.ok) {
-      if (gen.rationale === 'quota') {
+      // genererChapitresAvecIA renvoie « raison » : avec « rationale », un
+      // quota épuisé ou une clé refusée n'étaient jamais reconnus (cours
+      // générique au lieu du repli local, et aucun 503 AI_KEY_INVALID).
+      if (gen.raison === 'quota') {
         // Quota épuisé : repli local immédiat, aucune erreur pour l'élève.
         console.warn('Quota IA épuisé — cours local renvoyé (repli sans IA)');
         if (repliLocal('quota', gen.retryDansSecondes)) return;
       }
-      if (gen.rationale === 'cle_refusee') {
+      if (gen.raison === 'cle_refusee') {
         if (repliLocal('cle-refusee')) return;
         sendJson(res, 503, { success: false, code: 'AI_KEY_INVALID', error: 'Service IA indisponible (clé API refusée par Google)' });
         return;
