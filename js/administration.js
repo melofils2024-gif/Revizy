@@ -10,6 +10,43 @@
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const DEMO = new URLSearchParams(location.search).get('demo') === '1' || new URLSearchParams(location.search).get('apercu') === '1';
 
+  // ── Auto-éjection d'un navigateur piloté (agent IA, Playwright, Puppeteer…) ──
+  // Un humain a un navigateur "normal". Un agent automatisé se trahit par
+  // navigator.webdriver, un User-Agent headless ou des capacités absentes
+  // (langues, greffons, fenêtre réelle). On prévient le serveur, qui révoque
+  // les validations admin et bloque l'adresse, puis on quitte la page.
+  function signauxAutomatisation() {
+    const signaux = [];
+    try {
+      if (navigator.webdriver === true) signaux.push('navigator.webdriver');
+      const ua = String(navigator.userAgent || '');
+      if (!ua || /headless|puppeteer|playwright|selenium|phantom|jsdom|webdriver/i.test(ua)) signaux.push('user-agent automatisé');
+      if (!navigator.languages || navigator.languages.length === 0) signaux.push('langues absentes');
+      if (navigator.plugins && navigator.plugins.length === 0) signaux.push('aucun greffon navigateur');
+      if (window.outerWidth === 0 && window.outerHeight === 0) signaux.push('fenêtre sans dimensions');
+    } catch (_) {}
+    return signaux;
+  }
+
+  async function ejecterSiAutomatisation() {
+    const signaux = signauxAutomatisation();
+    const grave = signaux.some(s => s === 'navigator.webdriver' || s === 'user-agent automatisé');
+    // Un seul signal grave ne suffit pas : un navigateur ancien ou durci ne
+    // doit jamais être éjecté par erreur.
+    if (!grave || signaux.length < 2) return false;
+    try {
+      await fetchWithTimeout(`${API_BASE_URL}/admin/eject`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ signaux })
+      }, 5000);
+    } catch (_) {}
+    try { if (supabase) await supabase.auth.signOut(); } catch (_) {}
+    try { sessionStorage.clear(); } catch (_) {}
+    location.replace('/');
+    return true;
+  }
+
   function withTimeout(promise, ms, fallbackValue = '__timeout__') {
     let t;
     const timeout = new Promise(resolve => { t = setTimeout(() => resolve(fallbackValue), ms); });
@@ -84,13 +121,15 @@
       if (res.status === 403 && data && data.code === 'ADMIN_APPROVAL_REQUIRED') {
         const ap = data.approval || {};
         const emailSent = !!ap.emailSent;
+        const requis = Number(ap.confirmationsRequises) || 2;
+        const recues = Number(ap.confirmationsRecues) || 0;
         const expiresAt = ap.expiresAt ? new Date(ap.expiresAt).toLocaleString('fr-FR') : '—';
         showGate(
           'Validation propriétaire requise',
           'L’accès admin est bloqué en attente de validation par le propriétaire.',
           `<div class="ds-stack" style="width:100%;max-width:420px;gap:10px;">
             <div class="alert ${emailSent ? 'alert-warning' : 'alert-danger'}">${emailSent ? 'Un email de confirmation a été envoyé. Accès bloqué tant que non approuvé.' : 'Email de validation non envoyé. Accès bloqué (fail-closed).'}</div>
-            <div class="ds-muted" style="font-size:.9rem;">Expiration: <strong>${esc(expiresAt)}</strong></div>
+            <div class="ds-muted" style="font-size:.9rem;">Confirmations : <strong>${recues}/${requis}</strong><br>Expiration: <strong>${esc(expiresAt)}</strong></div>
             <button class="btn btn-primary" id="approvalRetryBtn">Vérifier l’approbation</button>
             <button class="btn btn-ghost" id="approvalSignOutBtn">Se déconnecter</button>
           </div>`,
@@ -665,6 +704,8 @@
 
     if (me.approval && me.approval.required && !me.approval.approved) {
       const emailSent = !!me.approval.emailSent;
+      const requis = Number(me.approval.confirmationsRequises) || 2;
+      const recues = Number(me.approval.confirmationsRecues) || 0;
       const expiresAt = me.approval.expiresAt ? new Date(me.approval.expiresAt).toLocaleString('fr-FR') : '—';
       showGate(
         'Validation propriétaire requise',
@@ -675,7 +716,7 @@
               ? 'Un email de confirmation a été envoyé aux destinataires autorisés. L’accès admin restera bloqué tant que la demande n’est pas approuvée.'
               : 'La demande d’approbation a été créée, mais l’email n’a pas pu être envoyé. Accès bloqué (fail-closed).'}
           </div>
-          <div class="ds-muted" style="font-size:.9rem;">Compte: <strong>${esc(me.email || 'admin')}</strong><br>Expiration: <strong>${esc(expiresAt)}</strong></div>
+          <div class="ds-muted" style="font-size:.9rem;">Compte: <strong>${esc(me.email || 'admin')}</strong><br>Confirmations : <strong>${recues}/${requis}</strong><br>Expiration: <strong>${esc(expiresAt)}</strong></div>
           <button class="btn btn-primary" id="approvalRetryBtn">Vérifier l’approbation</button>
           <button class="btn btn-ghost" id="approvalSignOutBtn">Se déconnecter</button>
         </div>`,
@@ -712,6 +753,7 @@
   }
 
   async function init() {
+    if (await ejecterSiAutomatisation()) return;
     const menuBtn = $('#adminMenuBtn');
     const sidebar = $('#adminSidebar');
     if (menuBtn) menuBtn.addEventListener('click', () => sidebar.classList.toggle('open'));

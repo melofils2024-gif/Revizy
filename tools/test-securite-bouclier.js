@@ -151,6 +151,70 @@ const depsIp = { ipResolver: (req) => req.ip };
   test('une page sans identifiant ne renvoie rien',
     securite.extraireIdentifiant('/v1/epreuves') === null);
 
+  // 10. Redirection automatique des tentatives de piratage.
+  function fausseReponse() {
+    return {
+      statut: 0, entetes: null, termine: false,
+      writeHead(statut, entetes) { this.statut = statut; this.entetes = entetes; },
+      end() { this.termine = true; }
+    };
+  }
+  const reqPage = { method: 'GET', url: '/.env', headers: {} };
+  const reqApi = { method: 'GET', url: '/v1/epreuves', headers: {} };
+  const reqPost = { method: 'POST', url: '/.env', headers: {} };
+
+  test('une page hostile est redirigée vers la page de repli',
+    securite.cibleRedirection(reqPage, '/.env') === securite.CONFIG.redirectionUrl);
+  test('un appel d\'API n\'est jamais redirigé (réponse JSON attendue)',
+    securite.cibleRedirection(reqApi, '/v1/epreuves') === null);
+  test('une requête mutante n\'est jamais redirigée',
+    securite.cibleRedirection(reqPost, '/.env') === null);
+  test('la page de repli reste interne au site',
+    /^\/(?!\/)/.test(securite.CONFIG.redirectionUrl) && !securite.CONFIG.redirectionUrl.includes('\\'),
+    securite.CONFIG.redirectionUrl);
+
+  const reponseRedirigee = fausseReponse();
+  const redirige = securite.redirigerIntrus(reqPage, reponseRedirigee, '/wp-admin');
+  test('l\'intrus reçoit une redirection 302',
+    redirige === true && reponseRedirigee.statut === 302,
+    `statut ${reponseRedirigee.statut}`);
+  test('la redirection pointe sur la page de repli',
+    Boolean(reponseRedirigee.entetes) && reponseRedirigee.entetes.Location === securite.CONFIG.redirectionUrl);
+  test('la redirection n\'est pas mise en cache',
+    Boolean(reponseRedirigee.entetes) && reponseRedirigee.entetes['Cache-Control'] === 'no-store');
+  test('la redirection est comptée pour l\'administration',
+    securite.etatSecurite().compteurs.redirections >= 1);
+  test('aucune redirection pour une API bloquée (refus JSON conservé)',
+    securite.redirigerIntrus(reqApi, fausseReponse(), '/v1/epreuves') === false);
+  test('aucune redirection vers la page déjà demandée (pas de boucle)',
+    securite.redirigerIntrus({ method: 'GET', headers: {} }, fausseReponse(), securite.CONFIG.redirectionUrl) === false);
+
+  // 11. Auto-éjection des automates et agents IA de l'espace admin.
+  const navigateurNormal = (ua) => ({
+    method: 'GET', url: '/v1/admin/dashboard',
+    headers: {
+      'user-agent': ua,
+      'accept-language': 'fr-FR,fr;q=0.9,en;q=0.8',
+      accept: 'application/json, text/plain, */*',
+      'sec-fetch-mode': 'cors'
+    }
+  });
+  const UA_CHROME = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36';
+
+  test('un navigateur normal n\'est pas pris pour un automate',
+    securite.detecterAutomate(navigateurNormal(UA_CHROME)).automate === false,
+    JSON.stringify(securite.detecterAutomate(navigateurNormal(UA_CHROME)).raisons));
+  test('un navigateur piloté (Playwright/HeadlessChrome) est reconnu',
+    securite.detecterAutomate(navigateurNormal('Mozilla/5.0 (X11; Linux x86_64) HeadlessChrome/126.0.0.0 Safari/537.36')).automate === true);
+  test('un agent IA (ChatGPT-User) est reconnu',
+    securite.detecterAutomate(navigateurNormal('Mozilla/5.0 AppleWebKit/537.36 ChatGPT-User/1.0')).automate === true);
+  test('un client HTTP scripté (curl) est reconnu',
+    securite.detecterAutomate(navigateurNormal('curl/8.5.0')).automate === true);
+  test('une requête sans User-Agent est reconnue',
+    securite.detecterAutomate({ method: 'GET', url: '/v1/admin/dashboard', headers: {} }).automate === true);
+  test('une requête de navigateur complète passe sans raison d\'éjection',
+    securite.detecterAutomate(navigateurNormal(UA_CHROME)).raisons.length === 0);
+
   console.log('\n====================================================');
   console.log(`${ok} test(s) réussi(s), ${ko} échec(s).`);
   process.exitCode = ko > 0 ? 1 : 0;

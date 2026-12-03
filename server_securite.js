@@ -24,6 +24,17 @@
  */
 const path = require('path');
 
+/**
+ * Vérifie qu'une cible de redirection reste interne au site : une variable
+ * d'environnement mal saisie ne doit pas transformer le serveur en
+ * redirection ouverte vers un domaine tiers.
+ */
+function normaliserCible(valeur) {
+  const v = String(valeur || '/').trim();
+  if (!/^\/(?!\/)/.test(v) || v.includes('\\')) return '/';
+  return v;
+}
+
 // ── Configuration (tout est surchargeable par variable d'environnement) ──
 const CONFIG = {
   // Fenêtre d'observation du balayage d'URL (404) et des tentatives admin.
@@ -44,6 +55,9 @@ const CONFIG = {
   webhook: process.env.ALERTE_WEBHOOK_URL || '',
   // Délai maximal d'attente de l'envoi d'une alerte.
   timeoutWebhookMs: Number(process.env.SECU_WEBHOOK_TIMEOUT_MS || 8000),
+  // Page de repli d'un visiteur hostile : il est renvoyé vers l'accueil sans
+  // recevoir de refus explicite, donc sans savoir qu'il a été reconnu.
+  redirectionUrl: normaliserCible(process.env.SECU_REDIRECTION_URL || '/'),
   // Fichiers et sondes d'intrusion qui ne doivent JAMAIS être demandés par un visiteur.
   fichiersInterdits: [
     '/.env', '/.env.local', '/package.json', '/package-lock.json',
@@ -67,7 +81,7 @@ const etat = {
   // Ring buffer des événements récents.
   evenements: [],
   // Compteurs globale (affichés dans l'espace admin).
-  compteurs: { total: 0, alertes: 0, blocages: 0, critiques: 0 }
+  compteurs: { total: 0, alertes: 0, blocages: 0, critiques: 0, redirections: 0 }
 };
 
 // ── Outils internes ───────────────────────────────────────────────────────
@@ -176,6 +190,81 @@ function observerReponse(req, statut, chemin, deps = {}) {
 function detecterFichierInterdit(chemin) {
   const c = String(chemin || '').toLowerCase();
   return CONFIG.fichiersInterdits.some(f => c === f || c.startsWith(f));
+}
+
+// ── Automates et agents IA ────────────────────────────────────────────────
+
+/**
+ * Signatures d'un client qui n'est pas un humain devant son navigateur :
+ * navigateurs pilotés (Playwright, Puppeteer, Selenium…), clients HTTP
+ * scriptés et robots d'IA (ChatGPT, Claude, Perplexity, Crawlers…).
+ * Un vrai navigateur ne contient jamais ces jetons dans son User-Agent.
+ */
+const UA_AUTOMATE = [
+  /headless(chrome|firefox|safari|shell)/i,
+  /puppeteer|playwright|selenium|webdriver|phantomjs|slimerjs|htmlunit|jsdom/i,
+  /^(curl|wget|httpie|python-requests|python-urllib|aiohttp|httpx|requests|node-fetch|undici|axios|got|okhttp|java|go-http-client|libwww-perl|httpclient|scrapy|apache-httpclient)/i,
+  /gptbot|chatgpt-user|oai-searchbot|openai|claudebot|claude-user|anthropic-ai|perplexitybot|perplexity-user|ccbot|bytespider|amazonbot|meta-externalagent|google-extended|applebot-extended|youbot|diffbot|cohere-ai|ai2bot|imagesiftbot|omgili|timpibot|petalbot|semrushbot|ahrefsbot|mj12bot|dotbot|blexbot/i,
+  /(bot|crawler|spider|scraper)[\/\s.;)]/i
+];
+
+/**
+ * Décide si une requête vient d'un automate plutôt que d'un humain.
+ *
+ * Deux niveaux :
+ *   - un User-Agent d'automatisation suffit (aucun navigateur humain ne
+ *     porte ces jetons) ;
+ *   - sinon il faut au moins DEUX incohérences d'en-têtes, pour ne jamais
+ *     éjecter un vrai visiteur à cause d'un navigateur ancien.
+ *
+ * @returns {{automate: boolean, raisons: string[]}}
+ */
+function detecterAutomate(req) {
+  const entetes = (req && req.headers) || {};
+  const raisons = [];
+  const ua = String(entetes['user-agent'] || '').trim();
+  let uaSuspect = false;
+
+  if (!ua) { raisons.push('user-agent absent'); uaSuspect = true; }
+  else if (UA_AUTOMATE.some(motif => motif.test(ua))) { raisons.push('user-agent automatisé'); uaSuspect = true; }
+
+  if (!String(entetes['accept-language'] || '').trim()) raisons.push('langue absente');
+  const accept = String(entetes.accept || '');
+  if (accept && !/text\/html|application\/(json|xml)|\*\/\*/i.test(accept)) raisons.push('type de document inattendu');
+  const modeFetch = String(entetes['sec-fetch-mode'] || '');
+  if (modeFetch && !['navigate', 'cors', 'same-origin', 'no-cors'].includes(modeFetch)) raisons.push('contexte de requête incohérent');
+
+  return { automate: uaSuspect || raisons.length >= 2, raisons };
+}
+
+// ── Redirection automatique des intrus ────────────────────────────────────
+
+/**
+ * Cible de la redirection automatique d'un visiteur hostile, ou null quand
+ * une redirection n'aurait pas de sens : un appel d'API doit recevoir du
+ * JSON (un client d'API ne suit pas une redirection vers du HTML) et une
+ * requête mutante doit finir sur son refus, pas sur un GET déguisé.
+ */
+function cibleRedirection(req, chemin) {
+  const c = String(chemin || '');
+  if (c.startsWith('/v1/') || c.startsWith('/webhook/')) return null;
+  const methode = String((req && req.method) || 'GET').toUpperCase();
+  if (methode !== 'GET' && methode !== 'HEAD') return null;
+  return CONFIG.redirectionUrl;
+}
+
+/**
+ * Renvoie l'intrus vers la page de repli (302) au lieu d'un refus explicite.
+ * @returns {boolean} true si la réponse a été envoyée.
+ */
+function redirigerIntrus(req, res, chemin) {
+  const cible = cibleRedirection(req, chemin);
+  // Ne jamais rediriger vers la page déjà demandée : ce serait une boucle.
+  if (!cible || cible === String(chemin || '')) return false;
+  etat.compteurs.redirections++;
+  res.writeHead(302, { Location: cible, 'Cache-Control': 'no-store' });
+  res.end();
+  return true;
 }
 
 // ── Déclenchement, blocage, alerte ────────────────────────────────────────
@@ -327,8 +416,11 @@ function purger() { nettoyer(); }
 module.exports = {
   CONFIG,
   verifierAcces,
+  detecterAutomate,
   observerReponse,
   detecterFichierInterdit,
+  cibleRedirection,
+  redirigerIntrus,
   declencher,
   bloquerIp,
   debloquer,

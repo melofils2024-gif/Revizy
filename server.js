@@ -191,6 +191,8 @@ const SENSITIVE_RATE_LIMIT = {
   '/v1/payments/create-transaction': { max: 3, window: 60 * 1000 },
   '/v1/payments/verify': { max: 10, window: 60 * 1000 },
   '/v1/auth/me': { max: 60, window: 60 * 1000 },
+  '/v1/admin/approval': { max: 20, window: 60 * 1000 },
+  '/v1/admin/approval/decision': { max: 20, window: 60 * 1000 },
   '/webhook/fedapay': { max: 10, window: 60 * 1000 }
 };
 
@@ -4944,29 +4946,88 @@ async function approvalStorePatch(id, patch) {
   return { ok: false };
 }
 
-async function approvalStoreFindPendingByUser(userId) {
+/**
+ * Les 2 administrateurs officiels qui doivent confirmer CHACUN leur tour.
+ * Sans la double liste configurée, la double validation n'a pas de sens :
+ * l'appelant refuse alors l'accès (fail-closed) au lieu d'accepter un seul clic.
+ */
+function ownersApprobateurs() {
+  const liste = (ADMIN_APPROVAL_OWNER_EMAILS.length ? ADMIN_APPROVAL_OWNER_EMAILS : ADMIN_EMAILS_OFFICIELS)
+    .map(e => String(e || '').trim().toLowerCase())
+    .filter(Boolean);
+  return [...new Set(liste)];
+}
+
+/** Toutes les lignes d'approbation d'un compte (Supabase + mémoire). */
+async function approvalStoreListByUser(userId) {
+  const parId = new Map();
   try {
     if (payments && payments.supabaseRestGet) {
-      const rows = await payments.supabaseRestGet(`/rest/v1/admin_login_approvals?user_id=eq.${encodeURIComponent(userId)}&status=eq.pending&order=created_at.desc&limit=5`);
-      if (Array.isArray(rows)) {
-        const fresh = rows.find(r => !approvalExpired(r));
-        if (fresh) return fresh;
-        // Expirer les anciennes en best-effort
-        for (const r of rows) {
-          if (approvalExpired(r)) approvalStorePatch(r.id, { status: 'expired', decided_at: nowIso(), decided_by: 'system' }).catch(() => {});
-        }
-      }
+      const rows = await payments.supabaseRestGet(`/rest/v1/admin_login_approvals?user_id=eq.${encodeURIComponent(userId)}&order=created_at.desc&limit=20`);
+      if (Array.isArray(rows)) rows.forEach(r => parId.set(String(r.id), r));
     }
   } catch (e) {
     console.warn('[ADMIN_APPROVAL] lecture Supabase échouée:', e && e.message);
   }
   for (const rec of adminApprovalMem.values()) {
-    if (String(rec.user_id) === String(userId) && rec.status === 'pending') {
-      if (approvalExpired(rec)) { rec.status = 'expired'; rec.decided_at = nowIso(); rec.decided_by = 'system'; continue; }
-      return rec;
-    }
+    if (String(rec.user_id) === String(userId)) parId.set(String(rec.id), Object.assign({}, rec));
   }
-  return null;
+  return [...parId.values()].sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')));
+}
+
+/** Regroupe les lignes d'approbation par demande (une demande = 1 lien par admin). */
+function demandesParGroupe(lignes) {
+  const groupes = new Map();
+  for (const ligne of lignes || []) {
+    const cle = String((ligne.details || {}).requestId || ligne.id);
+    if (!groupes.has(cle)) groupes.set(cle, []);
+    groupes.get(cle).push(ligne);
+  }
+  return groupes;
+}
+
+/**
+ * État d'une demande à partir de ses votes : approuvée seulement si TOUS
+ * les administrateurs officiels ont confirmé. Un seul refus annule tout.
+ */
+function evaluerDemande(lignes) {
+  const votes = new Map();
+  for (const ligne of lignes || []) {
+    const qui = String((ligne.details || {}).approver || '').trim().toLowerCase();
+    votes.set(qui || `legacy:${ligne.id}`, ligne);
+  }
+  const legacy = [...votes.entries()].find(([cle]) => cle.startsWith('legacy:'));
+  if (legacy) {
+    // Lien émis avant la double validation : il reste valable tel quel
+    // (une seule confirmation), pour ne pas casser une demande en cours.
+    const ligne = legacy[1];
+    let statut = ligne.status;
+    if (statut === 'pending' && approvalExpired(ligne)) statut = 'expired';
+    if (statut === 'approved' && approvalExpired(ligne)) statut = 'expired';
+    return { statut, requis: 1, approuves: statut === 'approved' ? 1 : 0, votes: [], expireLe: ligne.expires_at || null };
+  }
+  const attendus = ownersApprobateurs();
+  const detail = [];
+  let approuves = 0;
+  let refuse = false;
+  let perime = false;
+  for (const email of attendus) {
+    const ligne = votes.get(email);
+    let statut = 'absent';
+    if (ligne) {
+      if (ligne.status === 'denied' || ligne.status === 'revoked') statut = 'refuse';
+      else if (ligne.status === 'approved' && !approvalExpired(ligne)) statut = 'approuve';
+      else if (ligne.status === 'pending' && !approvalExpired(ligne)) statut = 'en_attente';
+      else statut = 'expire';
+    }
+    if (statut === 'approuve') approuves++;
+    if (statut === 'refuse') refuse = true;
+    if (statut === 'expire') perime = true;
+    detail.push({ email, statut, decideLe: ligne ? ligne.decided_at || null : null });
+  }
+  const statut = refuse ? 'denied' : (attendus.length && approuves >= attendus.length ? 'approved' : (perime ? 'expired' : 'pending'));
+  const expireLe = (lignes || []).map(l => l.expires_at).filter(Boolean).sort()[0] || null;
+  return { statut, requis: attendus.length, approuves, votes: detail, expireLe };
 }
 
 async function approvalStoreFindByTokenHash(tokenHash) {
@@ -4984,18 +5045,22 @@ async function approvalStoreFindByTokenHash(tokenHash) {
   return null;
 }
 
-async function sendApprovalEmail({ to, adminEmail, ip, userAgent, approveUrl, denyUrl, expiresAt }) {
-  const subject = `[Revisy] Validation requise - tentative de connexion admin`;
+async function sendApprovalEmail({ to, approver, adminEmail, ip, userAgent, approveUrl, denyUrl, expiresAt }) {
+  const subject = `[Revisy] Double validation requise — connexion admin`;
   const text = [
     `Tentative de connexion admin détectée.`,
     ``,
     `Compte admin: ${adminEmail}`,
+    `Administrateur sollicité: ${approver || to}`,
     `IP: ${ip || 'inconnue'}`,
     `Appareil: ${userAgent || 'inconnu'}`,
     `Expiration: ${expiresAt}`,
     ``,
     `APPROUVER: ${approveUrl}`,
     `REFUSER: ${denyUrl}`,
+    ``,
+    `IMPORTANT : les 2 administrateurs officiels doivent confirmer.`,
+    `Une seule approbation ne suffit pas : l'accès reste bloqué tant que le second administrateur n'a pas confirmé.`,
     ``,
     `Si vous n'êtes pas à l'origine de cette demande, refusez et vérifiez la sécurité du compte.`
   ].join('\n');
@@ -5004,6 +5069,7 @@ async function sendApprovalEmail({ to, adminEmail, ip, userAgent, approveUrl, de
     <p>Une tentative de connexion à l’espace administration a été détectée.</p>
     <table style="border-collapse:collapse;margin:12px 0"><tbody>
       <tr><td style="padding:4px 8px;color:#475569">Compte admin</td><td style="padding:4px 8px"><strong>${escapeHtml(adminEmail)}</strong></td></tr>
+      <tr><td style="padding:4px 8px;color:#475569">Administrateur sollicité</td><td style="padding:4px 8px"><strong>${escapeHtml(approver || String(to || ''))}</strong></td></tr>
       <tr><td style="padding:4px 8px;color:#475569">IP</td><td style="padding:4px 8px">${escapeHtml(ip || 'inconnue')}</td></tr>
       <tr><td style="padding:4px 8px;color:#475569">Appareil</td><td style="padding:4px 8px">${escapeHtml((userAgent || 'inconnu').slice(0,180))}</td></tr>
       <tr><td style="padding:4px 8px;color:#475569">Expiration</td><td style="padding:4px 8px">${escapeHtml(expiresAt)}</td></tr>
@@ -5011,6 +5077,9 @@ async function sendApprovalEmail({ to, adminEmail, ip, userAgent, approveUrl, de
     <p style="margin:16px 0">
       <a href="${escapeHtml(approveUrl)}" style="display:inline-block;background:#16a34a;color:#fff;text-decoration:none;padding:10px 16px;border-radius:8px;font-weight:700;margin-right:8px">Approuver</a>
       <a href="${escapeHtml(denyUrl)}" style="display:inline-block;background:#dc2626;color:#fff;text-decoration:none;padding:10px 16px;border-radius:8px;font-weight:700">Refuser</a>
+    </p>
+    <p style="background:#fef3c7;border:1px solid #fcd34d;border-radius:8px;padding:10px 12px;color:#78350f;font-size:14px">
+      <strong>Double validation :</strong> les 2 administrateurs officiels doivent confirmer. Une seule approbation ne suffit pas.
     </p>
     <p style="color:#475569;font-size:13px">Si vous n’êtes pas à l’origine de cette demande, refusez immédiatement et vérifiez la sécurité du compte.</p>
   </div>`;
@@ -5045,84 +5114,228 @@ async function sendApprovalEmail({ to, adminEmail, ip, userAgent, approveUrl, de
   return { ok: false, error: 'Fournisseur email non configuré (ADMIN_APPROVAL_EMAIL_PROVIDER)' };
 }
 
+/**
+ * Validation d'une connexion admin par les 2 administrateurs officiels.
+ *
+ * Chaque administrateur reçoit SON propre lien nominatif : un seul clic
+ * n'ouvre jamais l'accès, il faut les 2 confirmations. Un refus annule
+ * la demande entière. L'accès reste refusé tant que le second admin n'a
+ * pas confirmé.
+ */
 async function ensureAdminLoginApproval(ent, req) {
   if (!ADMIN_LOGIN_APPROVAL_REQUIRED) return { ok: true, required: false };
   if (!ent || !ent.isAdmin || !ent.userId) return { ok: true, required: false };
   if (!ADMIN_EMAILS_OFFICIELS.includes(String(ent.email || '').toLowerCase())) return { ok: false, required: true, reason: 'not_official' };
 
-  const existing = await approvalStoreFindPendingByUser(ent.userId);
-  if (existing && existing.status === 'approved' && !approvalExpired(existing)) {
-    return { ok: true, required: true, approved: true, approval: existing };
+  const attendus = ownersApprobateurs();
+  if (attendus.length < 2) {
+    const erreur = 'Double validation impossible : 2 adresses administrateur officielles sont requises';
+    if (ADMIN_APPROVAL_FAIL_CLOSED) {
+      return { ok: false, required: true, pending: true, emailSent: false, error: erreur, demande: { statut: 'pending', requis: attendus.length, approuves: 0, votes: [] } };
+    }
   }
-  // Approved approvals: we consider latest approved non-expired? Use separate lookup
-  try {
-    if (payments && payments.supabaseRestGet) {
-      const approvedRows = await payments.supabaseRestGet(`/rest/v1/admin_login_approvals?user_id=eq.${encodeURIComponent(ent.userId)}&status=eq.approved&order=decided_at.desc&limit=1`);
-      if (Array.isArray(approvedRows) && approvedRows[0] && !approvalExpired(approvedRows[0])) {
-        return { ok: true, required: true, approved: true, approval: approvedRows[0] };
+
+  const lignes = await approvalStoreListByUser(ent.userId);
+  const groupes = demandesParGroupe(lignes);
+
+  // Demande la plus récente : c'est elle qui décide de l'accès courant.
+  let derniere = null;
+  for (const [id, votes] of groupes) {
+    const debut = votes.map(v => String(v.created_at || '')).sort().pop() || '';
+    if (!derniere || debut > derniere.debut) {
+      derniere = { id, votes, evaluation: evaluerDemande(votes), debut };
+    }
+  }
+
+  if (derniere) {
+    if (derniere.evaluation.statut === 'approved') {
+      return { ok: true, required: true, approved: true, approval: derniere.votes[0], demande: derniere.evaluation };
+    }
+    if (derniere.evaluation.statut === 'pending') {
+      const emailSent = derniere.votes.every(v => !(v.details && v.details.emailSent === false));
+      return { ok: false, required: true, pending: true, approval: derniere.votes[0], demande: derniere.evaluation, emailSent };
+    }
+  }
+
+  // Nouvelle demande : on périme d'abord les anciens liens encore ouverts.
+  for (const votes of groupes.values()) {
+    for (const v of votes) {
+      if (v.status === 'pending') {
+        await approvalStorePatch(v.id, { status: 'expired', decided_at: nowIso(), decided_by: 'system_nouvelle_demande' });
       }
     }
-  } catch (_) {}
-  for (const rec of adminApprovalMem.values()) {
-    if (String(rec.user_id) === String(ent.userId) && rec.status === 'approved' && !approvalExpired(rec)) {
-      return { ok: true, required: true, approved: true, approval: rec };
-    }
   }
 
-  if (existing && existing.status === 'pending' && !approvalExpired(existing)) {
-    return { ok: false, required: true, pending: true, approval: existing, emailSent: existing.details && existing.details.emailSent };
-  }
-
-  // Créer une nouvelle demande
-  const token = randomToken(32);
-  const tokenHash = hashApprovalToken(token);
-  const id = (crypto.randomUUID ? crypto.randomUUID() : randomToken(16));
+  const requestId = (crypto.randomUUID ? crypto.randomUUID() : randomToken(16));
   const expiresAt = new Date(Date.now() + ADMIN_APPROVAL_TTL_MINUTES * 60 * 1000).toISOString();
   const ip = getClientIp(req);
   const ua = String(req.headers['user-agent'] || '').slice(0, 300);
-  const rec = {
-    id,
-    user_id: ent.userId,
-    email: String(ent.email || '').toLowerCase(),
-    ip,
-    user_agent: ua,
-    token_hash: tokenHash,
-    status: 'pending',
-    created_at: nowIso(),
-    expires_at: expiresAt,
-    decided_at: null,
-    decided_by: null,
-    decision_ip: null,
-    details: { requestedFrom: String(req.url || '').split('?')[0] }
-  };
-  await approvalStoreWrite(rec);
-
   const base = baseUrlFromReq(req);
-  const approveUrl = `${base}/v1/admin/approval?action=approve&token=${encodeURIComponent(token)}`;
-  const denyUrl = `${base}/v1/admin/approval?action=deny&token=${encodeURIComponent(token)}`;
-  const mail = await sendApprovalEmail({
-    to: ADMIN_APPROVAL_OWNER_EMAILS.length ? ADMIN_APPROVAL_OWNER_EMAILS : ADMIN_EMAILS_OFFICIELS,
-    adminEmail: ent.email,
-    ip, userAgent: ua, approveUrl, denyUrl, expiresAt
-  }).catch(e => ({ ok: false, error: e && e.message }));
+  const adminEmail = String(ent.email || '').toLowerCase();
+  const created = [];
 
-  rec.details.emailSent = Boolean(mail.ok);
-  rec.details.emailProvider = mail.provider || ADMIN_APPROVAL_EMAIL_PROVIDER || null;
-  rec.details.emailError = mail.ok ? null : String(mail.error || 'envoi impossible');
-  await approvalStorePatch(rec.id, { details: rec.details });
+  for (const approver of attendus) {
+    const token = randomToken(32);
+    const rec = {
+      id: (crypto.randomUUID ? crypto.randomUUID() : randomToken(16)),
+      user_id: ent.userId,
+      email: adminEmail,
+      ip,
+      user_agent: ua,
+      token_hash: hashApprovalToken(token),
+      status: 'pending',
+      created_at: nowIso(),
+      expires_at: expiresAt,
+      decided_at: null,
+      decided_by: null,
+      decision_ip: null,
+      details: { requestedFrom: String(req.url || '').split('?')[0], requestId, approver, adminEmail, emailSent: false }
+    };
+
+    const approveUrl = `${base}/v1/admin/approval?action=approve&token=${encodeURIComponent(token)}`;
+    const denyUrl = `${base}/v1/admin/approval?action=deny&token=${encodeURIComponent(token)}`;
+    await approvalStoreWrite(rec);
+
+    const mail = await sendApprovalEmail({
+      to: approver, approver, adminEmail,
+      ip, userAgent: ua, approveUrl, denyUrl, expiresAt
+    }).catch(e => ({ ok: false, error: e && e.message }));
+
+    rec.details.emailSent = Boolean(mail.ok);
+    rec.details.emailProvider = mail.provider || ADMIN_APPROVAL_EMAIL_PROVIDER || null;
+    rec.details.emailError = mail.ok ? null : String(mail.error || 'envoi impossible');
+    await approvalStorePatch(rec.id, { details: rec.details });
+    created.push(rec);
+  }
+
+  const demande = evaluerDemande(created);
+  const echecs = created.filter(r => !r.details.emailSent);
 
   try {
-    await journaliserAdmin(ent.userId, 'admin_login_approval_requested', ent.email, { ip, expiresAt, emailSent: mail.ok, emailError: rec.details.emailError });
+    await journaliserAdmin(ent.userId, 'admin_login_approval_requested', adminEmail, {
+      ip, expiresAt, requestId,
+      destinataires: attendus,
+      emailsEnvoyes: attendus.length - echecs.length,
+      erreurs: echecs.map(r => ({ approver: r.details.approver, erreur: r.details.emailError }))
+    });
   } catch (_) {}
 
-  if (!mail.ok) {
-    try { securite.declencher('admin_approval_email_echec', 'critique', `Email approbation admin non envoyé: ${ent.email} - ${rec.details.emailError}`, ip, '/v1/auth/me', { restWrite: payments.supabaseRestWrite }); } catch (_) {}
+  if (echecs.length) {
+    try {
+      securite.declencher('admin_approval_email_echec', 'critique',
+        `Email de double validation admin non envoyé: ${adminEmail} - ${echecs.map(e => e.details.approver + ': ' + e.details.emailError).join(' | ')}`,
+        ip, '/v1/auth/me', { restWrite: payments.supabaseRestWrite });
+    } catch (_) {}
     if (ADMIN_APPROVAL_FAIL_CLOSED) {
-      return { ok: false, required: true, pending: true, approval: rec, emailSent: false, error: 'Email de validation non envoyé' };
+      return { ok: false, required: true, pending: true, approval: created[0], demande, emailSent: false, error: 'Email de validation non envoyé' };
     }
   }
 
-  return { ok: false, required: true, pending: true, approval: rec, emailSent: Boolean(mail.ok) };
+  return { ok: false, required: true, pending: true, approval: created[0], demande, emailSent: echecs.length === 0 };
+}
+
+/**
+ * Révoque toutes les validations admin d'un compte (approuvées ou en attente).
+ * Sert à l'éjection immédiate d'un accès automatisé : même si le porteur du
+ * jeton a déjà obtenu les 2 confirmations, elles ne valent plus rien.
+ */
+async function revoquerApprobations(userId, motif) {
+  if (!userId) return 0;
+  let revoquees = 0;
+  const lignes = await approvalStoreListByUser(userId).catch(() => []);
+  for (const ligne of lignes) {
+    if (ligne.status === 'approved' || ligne.status === 'pending') {
+      await approvalStorePatch(ligne.id, {
+        status: 'revoked',
+        decided_at: nowIso(),
+        decided_by: String(motif || 'system_revocation').slice(0, 80)
+      }).catch(() => null);
+      revoquees++;
+    }
+  }
+  return revoquees;
+}
+
+/** L'espace d'administration côté serveur (pages + API). */
+function estCheminAdministration(chemin) {
+  const c = String(chemin || '');
+  return c === '/admin-panel' || c === '/admin.html' ||
+    c === '/administration' || c.startsWith('/administration/') ||
+    c.startsWith('/v1/admin');
+}
+
+/**
+ * Contrôle d'origine strict pour une requête mutante. Une page tierce ne doit
+ * jamais pouvoir déclencher une action au nom de l'utilisateur : l'en-tête
+ * Origin (ou, à défaut, Referer) est obligatoire et son hôte doit être celui
+ * qui a servi la page, ou APP_ORIGIN. Pas d'en-tête = refus.
+ */
+function verifierMemeOrigine(req) {
+  const brut = String(req.headers.origin || req.headers.referer || '').trim();
+  if (!brut) return false;
+  let url;
+  try { url = new URL(brut); } catch (_) { return false; }
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') return false;
+  const origine = `${url.protocol}//${url.host}`.toLowerCase();
+  const hotes = new Set();
+  const forwardedHost = String(req.headers['x-forwarded-host'] || '').split(',')[0].trim().toLowerCase();
+  const hote = String(req.headers.host || '').split(',')[0].trim().toLowerCase();
+  if (forwardedHost) hotes.add(forwardedHost);
+  if (hote) hotes.add(hote);
+  const protoDeclare = String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim().toLowerCase().replace(/:$/, '');
+  const protocoles = new Set([protoDeclare, 'https', 'http'].filter(Boolean));
+  for (const h of hotes) {
+    for (const p of protocoles) {
+      if (`${p}://${h}` === origine) return true;
+    }
+  }
+  const envOrigin = String(process.env.APP_ORIGIN || '').trim().replace(/\/$/, '').toLowerCase();
+  return Boolean(envOrigin) && envOrigin === origine;
+}
+
+/**
+ * Éjection immédiate d'un accès administration automatisé (robot, navigateur
+ * piloté, agent IA). On ne refuse pas seulement la requête : on révoque les
+ * confirmations admin du compte, on bloque l'adresse et on alerte.
+ * @returns {Promise<{ip: string, userId: string|null, revoquees: number}>}
+ */
+async function ejecterAccesAutomatise(req, motif) {
+  const ip = getClientIp(req);
+  const chemin = String(req.url || '').split('?')[0];
+  let userId = null;
+  let email = null;
+  let revoquees = 0;
+
+  try {
+    const ent = await getEntitlements(req);
+    if (ent && ent.userId) {
+      userId = ent.userId;
+      email = ent.email || null;
+      revoquees = await revoquerApprobations(ent.userId, 'system_ejection_automate');
+    }
+  } catch (_) {}
+
+  try {
+    securite.declencher('acces_admin_automate', 'critique',
+      `Accès administration depuis un automate ou un agent IA (${motif})${email ? ' — ' + email : ''}`,
+      ip, chemin, { restWrite: payments.supabaseRestWrite });
+  } catch (_) {}
+
+  if (userId) {
+    try {
+      await journaliserAdmin(userId, 'admin_ejection_automate', email || '', { ip, motif, approbationsRevoquees: revoquees });
+    } catch (_) {}
+  }
+
+  return { ip, userId, revoquees };
+}
+
+/** Toutes les lignes d'une même demande (les 2 votes du même requestId). */
+async function lignesMemeDemande(rec) {
+  const requestId = String((rec.details || {}).requestId || '');
+  const lignes = await approvalStoreListByUser(rec.user_id);
+  if (!requestId) return lignes.filter(l => String(l.id) === String(rec.id));
+  return lignes.filter(l => String((l.details || {}).requestId || '') === requestId);
 }
 
 function renderApprovalPage({ title, message, ok, details }) {
@@ -5135,23 +5348,44 @@ function renderApprovalPage({ title, message, ok, details }) {
   <p style="margin-top:18px;color:#475569;font-size:13px">Revisy — sécurité administration.</p></div></body></html>`;
 }
 
-function renderApprovalConfirmPage({ token, action, rec }) {
+const STATUTS_VOTE = {
+  approuve: 'Approuvé',
+  refuse: 'Refusé',
+  en_attente: 'En attente',
+  absent: 'Lien non émis',
+  expire: 'Expiré'
+};
+
+function tableauVotes(votes) {
+  return (votes || []).map(v => `<tr>
+      <td style="padding:4px 8px;color:#475569">${escapeHtml(v.email || '')}</td>
+      <td style="padding:4px 8px"><strong style="color:${v.statut === 'approuve' ? '#16a34a' : (v.statut === 'refuse' ? '#dc2626' : '#475569')}">${escapeHtml(STATUTS_VOTE[v.statut] || v.statut || '')}</strong></td>
+    </tr>`).join('');
+}
+
+function renderApprovalConfirmPage({ token, action, rec, progression }) {
   const isApprove = action === 'approve';
+  const requis = Number(progression && progression.requis) || 1;
+  const recues = Number(progression && progression.approuves) || 0;
+  const approbateur = String((rec.details || {}).approver || rec.email || '');
   const title = isApprove ? 'Confirmer l’approbation admin' : 'Confirmer le refus';
   const color = isApprove ? '#16a34a' : '#dc2626';
   const btn = isApprove ? 'Approuver cette connexion' : 'Refuser cette connexion';
   const warn = isApprove
-    ? 'Cette action autorisera l’accès admin pour ce compte après validation MFA.'
-    : 'Cette action refusera cette tentative de connexion admin.';
-  return `<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(title)}</title></head>
+    ? 'Cette action enregistre votre confirmation. L’accès admin ne s’ouvrira qu’après la confirmation du second administrateur (MFA toujours requise).'
+    : 'Cette action annule la demande pour les 2 administrateurs.';
+  return `<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>${escapeHtml(title)}</title></head>
   <body style="font-family:Arial,sans-serif;background:#f8fafc;color:#0f172a;padding:24px"><div style="max-width:720px;margin:0 auto;background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:24px">
   <h1 style="margin-top:0;color:${color}">${escapeHtml(title)}</h1>
   <p>${escapeHtml(warn)}</p>
+  <p style="display:inline-block;background:${recues >= requis ? '#dcfce7' : '#fef3c7'};border:1px solid ${recues >= requis ? '#86efac' : '#fcd34d'};border-radius:999px;padding:4px 12px;font-weight:700;font-size:13px;margin:0 0 10px">Confirmations : ${recues}/${requis}</p>
   <table style="border-collapse:collapse;margin:12px 0"><tbody>
     <tr><td style="padding:4px 8px;color:#475569">Compte admin</td><td style="padding:4px 8px"><strong>${escapeHtml(rec.email || '')}</strong></td></tr>
+    <tr><td style="padding:4px 8px;color:#475569">Administrateur sollicité</td><td style="padding:4px 8px"><strong>${escapeHtml(approbateur)}</strong></td></tr>
     <tr><td style="padding:4px 8px;color:#475569">IP demande</td><td style="padding:4px 8px">${escapeHtml(rec.ip || 'inconnue')}</td></tr>
     <tr><td style="padding:4px 8px;color:#475569">Expiration lien</td><td style="padding:4px 8px">${escapeHtml(rec.expires_at || '')}</td></tr>
   </tbody></table>
+  ${progression && progression.votes && progression.votes.length ? `<table style="border-collapse:collapse;margin:0 0 12px"><tbody>${tableauVotes(progression.votes)}</tbody></table>` : ''}
   <form method="POST" action="/v1/admin/approval/decision" style="margin-top:16px">
     <input type="hidden" name="token" value="${escapeHtml(token)}">
     <input type="hidden" name="action" value="${escapeHtml(action)}">
@@ -5211,26 +5445,71 @@ async function handleAdminApprovalDecision(req, res) {
   // GET = page de confirmation (pas d'effet de bord, protection anti-préfetch scanner)
   if (method !== 'POST') {
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
-    res.end(renderApprovalConfirmPage({ token, action, rec }));
+    const progression = evaluerDemande(await lignesMemeDemande(rec));
+    res.end(renderApprovalConfirmPage({ token, action, rec, progression }));
+    return;
+  }
+
+  // Anti-CSRF : le POST doit venir de l'origine qui a servi la page de confirmation.
+  const origine = String(req.headers.origin || req.headers.referer || '');
+  let hoteOrigine = '';
+  try { hoteOrigine = new URL(origine).host.toLowerCase(); } catch (_) { hoteOrigine = ''; }
+  const hoteAttendu = String(req.headers['x-forwarded-host'] || req.headers.host || '').toLowerCase();
+  if (!hoteOrigine || !hoteAttendu || hoteOrigine !== hoteAttendu) {
+    res.writeHead(403, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+    res.end(renderApprovalPage({ title: 'Origine refusée', message: 'Requête refusée : origine manquante ou non autorisée. Ouvrez le lien reçu par e-mail depuis votre messagerie, sans le recopier ailleurs.', ok: false }));
     return;
   }
 
   const ip = getClientIp(req);
+  const approbateur = String((rec.details || {}).approver || rec.email || '').toLowerCase();
+  const requestId = String((rec.details || {}).requestId || '') || null;
+
   if (action === 'approve') {
-    const approvedUntil = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(); // approbation valide 24h
-    await approvalStorePatch(rec.id, { status: 'approved', decided_at: nowIso(), decided_by: 'owner_email_link', decision_ip: ip, expires_at: approvedUntil });
-    try { await journaliserAdmin(rec.user_id, 'admin_login_approval_approved', rec.email, { ip, approvedUntil }); } catch (_) {}
-    try { securite.declencher('admin_approval_approved', 'info', `Approbation admin accordée: ${rec.email}`, ip, '/v1/admin/approval', { restWrite: payments.supabaseRestWrite }); } catch (_) {}
+    const approvedUntil = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(); // confirmation valide 24h
+    await approvalStorePatch(rec.id, { status: 'approved', decided_at: nowIso(), decided_by: `email_link:${approbateur}`, decision_ip: ip, expires_at: approvedUntil });
+    const progression = evaluerDemande(await lignesMemeDemande(rec));
+    const complete = progression.statut === 'approved';
+    try {
+      await journaliserAdmin(rec.user_id, complete ? 'admin_login_approval_approved' : 'admin_login_approval_partial', rec.email, {
+        ip, approvedUntil, requestId, approver: approbateur,
+        requis: progression.requis, approuves: progression.approuves, statut: progression.statut
+      });
+    } catch (_) {}
+    try {
+      securite.declencher(complete ? 'admin_approval_approved' : 'admin_approval_partial', 'info',
+        `Confirmation admin ${progression.approuves}/${progression.requis} (${approbateur}): ${rec.email}`,
+        ip, '/v1/admin/approval', { restWrite: payments.supabaseRestWrite });
+    } catch (_) {}
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
-    res.end(renderApprovalPage({ title: 'Accès admin approuvé', message: 'La tentative de connexion admin a été approuvée. L’administrateur peut continuer (MFA toujours requise).', ok: true, details: { Compte: rec.email, 'Validé depuis IP': ip, 'Valide jusqu’au': approvedUntil } }));
+    if (complete) {
+      res.end(renderApprovalPage({
+        title: 'Double validation complète',
+        message: 'Les 2 administrateurs officiels ont confirmé. L’accès admin de ce compte est ouvert (MFA toujours requise).',
+        ok: true,
+        details: { Compte: rec.email, Confirmations: `${progression.approuves}/${progression.requis}`, 'Validé depuis IP': ip, 'Valide jusqu’au': approvedUntil }
+      }));
+    } else {
+      res.end(renderApprovalPage({
+        title: `Confirmation enregistrée (${progression.approuves}/${progression.requis})`,
+        message: `Votre confirmation est enregistrée. L’accès reste bloqué tant que le second administrateur n’a pas confirmé (${progression.approuves}/${progression.requis}).`,
+        ok: true,
+        details: { Compte: rec.email, 'Administrateur sollicité': approbateur, Confirmations: `${progression.approuves}/${progression.requis}`, 'Expiration demande': progression.expireLe || rec.expires_at || '' }
+      }));
+    }
     return;
   }
 
-  await approvalStorePatch(rec.id, { status: 'denied', decided_at: nowIso(), decided_by: 'owner_email_link', decision_ip: ip });
-  try { await journaliserAdmin(rec.user_id, 'admin_login_approval_denied', rec.email, { ip }); } catch (_) {}
-  try { securite.declencher('admin_approval_denied', 'critique', `Approbation admin refusée: ${rec.email}`, ip, '/v1/admin/approval', { restWrite: payments.supabaseRestWrite }); } catch (_) {}
+  await approvalStorePatch(rec.id, { status: 'denied', decided_at: nowIso(), decided_by: `email_link:${approbateur}`, decision_ip: ip });
+  // Un refus annule toute la demande : les confirmations déjà données ne comptent plus.
+  const autres = (await lignesMemeDemande(rec)).filter(l => String(l.id) !== String(rec.id) && l.status === 'pending');
+  for (const ligne of autres) {
+    await approvalStorePatch(ligne.id, { status: 'denied', decided_at: nowIso(), decided_by: 'system_refus_conjoint', decision_ip: ip });
+  }
+  try { await journaliserAdmin(rec.user_id, 'admin_login_approval_denied', rec.email, { ip, requestId, approver: approbateur, annules: autres.length }); } catch (_) {}
+  try { securite.declencher('admin_approval_denied', 'critique', `Approbation admin refusée par ${approbateur}: ${rec.email}`, ip, '/v1/admin/approval', { restWrite: payments.supabaseRestWrite }); } catch (_) {}
   res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
-  res.end(renderApprovalPage({ title: 'Accès admin refusé', message: 'La tentative de connexion admin a été refusée. Aucune session admin n’a été autorisée par cette demande.', ok: true, details: { Compte: rec.email, 'Refusé depuis IP': ip } }));
+  res.end(renderApprovalPage({ title: 'Demande refusée et annulée', message: 'Le refus a annulé la demande pour les 2 administrateurs. Aucune session admin n’a été autorisée ; une nouvelle demande sera créée à la prochaine connexion.', ok: false, details: { Compte: rec.email, 'Refus par': approbateur, 'Refusé depuis IP': ip } }));
 }
 
 /**
@@ -5257,7 +5536,11 @@ async function handleAuthMe(req, res) {
       pending: Boolean(ap.pending),
       emailSent: Boolean(ap.emailSent),
       expiresAt: ap.approval ? ap.approval.expires_at : null,
-      failClosed: ADMIN_APPROVAL_FAIL_CLOSED
+      failClosed: ADMIN_APPROVAL_FAIL_CLOSED,
+      // Double validation : progression visible côté site (x/2 confirmations).
+      confirmationsRequises: ap.demande ? Number(ap.demande.requis) || 0 : null,
+      confirmationsRecues: ap.demande ? Number(ap.demande.approuves) || 0 : null,
+      validations: ap.demande && Array.isArray(ap.demande.votes) ? ap.demande.votes : []
     };
   }
 
@@ -5328,7 +5611,10 @@ async function handleAdminPanel(req, res) {
         pending: Boolean(approval.pending),
         approved: Boolean(approval.approved),
         emailSent: Boolean(approval.emailSent),
-        expiresAt: approval.approval ? approval.approval.expires_at : null
+        expiresAt: approval.approval ? approval.approval.expires_at : null,
+        confirmationsRequises: approval.demande ? Number(approval.demande.requis) || 0 : null,
+        confirmationsRecues: approval.demande ? Number(approval.demande.approuves) || 0 : null,
+        validations: approval.demande && Array.isArray(approval.demande.votes) ? approval.demande.votes : []
       }
     }));
     return;
@@ -6644,6 +6930,10 @@ async function route(req, res) {
   // admin, balayage de fichiers internes) est refusée immédiatement.
   const verdict = securite.verifierAcces(req, { ipResolver: getClientIp });
   if (!verdict.autorise) {
+    // Redirection silencieuse : le pirate repart sur l'accueil sans savoir
+    // qu'il a été reconnu. L'API garde son refus JSON (securite.redirigerIntrus
+    // écarte /v1).
+    if (securite.redirigerIntrus(req, res, requestPath)) return;
     res.writeHead(403, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify({
       success: false,
@@ -6658,9 +6948,32 @@ async function route(req, res) {
     securite.declencher('fichier_interdit', 'critique',
       `Tentative d'accès à une ressource interdite ou scanner malveillant : ${requestPath}`,
       getClientIp(req), requestPath, { restWrite: payments.supabaseRestWrite });
+    // Même traitement que pour une adresse bloquée : on renvoie le scanner
+    // vers l'accueil au lieu de lui confirmer que la ressource existe.
+    if (securite.redirigerIntrus(req, res, requestPath)) return;
     res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
     res.end('404 — introuvable');
     return;
+  }
+
+  // ── Auto-éjection : aucun automate n'entre dans l'administration ──
+  // Que le pirate pilote son navigateur à la main ou par une IA, la requête
+  // est reconnue comme non humaine : validations révoquées, adresse bloquée,
+  // alerte envoyée, accès refusé.
+  if (requestPath !== '/v1/admin/eject' && estCheminAdministration(requestPath)
+      && requestPath !== '/v1/admin/approval' && requestPath !== '/v1/admin/approval/decision') {
+    const automatisation = securite.detecterAutomate(req);
+    if (automatisation.automate) {
+      await ejecterAccesAutomatise(req, automatisation.raisons.join(', '));
+      if (securite.redirigerIntrus(req, res, requestPath)) return;
+      res.writeHead(403, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+      res.end(JSON.stringify({
+        success: false,
+        code: 'ADMIN_AUTOMATE_EJECTE',
+        error: 'Accès administration refusé : client automatisé détecté. Validations révoquées.'
+      }));
+      return;
+    }
   }
 
   // ── Rate limiting global ───────────────────────────────────────
@@ -6774,7 +7087,60 @@ async function route(req, res) {
 
   // ── Approbation propriétaire connexion admin (lien email) ─────────
   if ((requestPath === '/v1/admin/approval' || requestPath === '/v1/admin/approval/decision') && (req.method === 'GET' || req.method === 'POST')) {
+    if (isSensitiveRateLimited(req, requestPath)) {
+      res.writeHead(429, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+      res.end(renderApprovalPage({ title: 'Trop de tentatives', message: 'Trop de tentatives de validation. Patientez une minute puis réessayez.', ok: false }));
+      return;
+    }
     return handleAdminApprovalDecision(req, res);
+  }
+
+  // ── Auto-éjection signalée par le navigateur (navigateur piloté) ──────
+  // Le serveur ne peut pas toujours voir l'automatisation (un Chromium
+  // piloté se présente comme un vrai navigateur) : la page admin prévient
+  // ici, et le serveur révoque les validations et bloque l'adresse.
+  if (requestPath === '/v1/admin/eject') {
+    if (req.method !== 'POST') {
+      sendJson(res, 405, { success: false, error: 'Méthode non autorisée' });
+      return;
+    }
+    // Anti-CSRF strict : une page tierce ne doit pas pouvoir révoquer les
+    // validations admin d'un visiteur. Origine obligatoire et identique au
+    // site, et corps JSON explicite (pas de POST « vide » déclenché à distance).
+    if (!verifierMemeOrigine(req)) {
+      sendJson(res, 403, { success: false, code: 'ORIGINE_REFUSEE', error: 'Origine manquante ou non autorisée' });
+      return;
+    }
+    const typeContenu = String(req.headers['content-type'] || '').toLowerCase();
+    if (!typeContenu.startsWith('application/json')) {
+      sendJson(res, 415, { success: false, code: 'CONTENT_TYPE_INVALIDE', error: 'Corps JSON obligatoire' });
+      return;
+    }
+    let corps;
+    try {
+      corps = await readJsonBody(req, 8 * 1024);
+    } catch (err) {
+      sendJson(res, err && err.statusCode ? err.statusCode : 400, {
+        success: false,
+        code: (err && err.code) || 'INVALID_JSON',
+        error: 'Corps JSON obligatoire'
+      });
+      return;
+    }
+    const signaux = Array.isArray(corps.signaux)
+      ? corps.signaux.filter(s => typeof s === 'string').slice(0, 8).map(s => cleanText(s, 60)).filter(Boolean)
+      : [];
+    if (signaux.length === 0) {
+      sendJson(res, 400, { success: false, code: 'CORPS_VIDE', error: 'Corps JSON obligatoire : signaux d’automatisation attendus' });
+      return;
+    }
+    const resultat = await ejecterAccesAutomatise(req, `signal navigateur (${signaux.join(', ')})`);
+    if (!resultat.userId) {
+      sendJson(res, 401, { success: false, authenticated: false });
+      return;
+    }
+    sendJson(res, 200, { success: true, ejected: true, approbationsRevoquees: resultat.revoquees });
+    return;
   }
 
   // ── Administration : supervision (apprenants, contenus, progression) ──

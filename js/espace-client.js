@@ -731,6 +731,8 @@
     if (me && me.isAdmin) { location.replace('/administration/tableau-de-bord'); return; }
 
     const { user, profile } = await loadProfile(session);
+    // Verrou client : rôle élevé hors des 2 admins officiels → blocage auto.
+    if (window.RevisyGardeRoles && window.RevisyGardeRoles.bloquerRole(profile, user, supabase)) return;
     window.__currentUser = user; window.__profile = profile;
     const displayName = profile.name || user.user_metadata?.name || user.email || 'Apprenant';
     if ($('#userNameShort')) $('#userNameShort').textContent = displayName.split(' ')[0] || 'Compte';

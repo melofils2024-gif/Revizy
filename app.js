@@ -4638,6 +4638,12 @@ async function hydrateUser(authUser) {
   const profilLocal = lireProfilLocal() || {};
   const emailVerifie = String(authUser.email || '').trim().toLowerCase();
   const estOfficiel = ['melofils2024@gmail.com', 'dareitmahougnon@gmail.com'].includes(emailVerifie);
+  // Verrou client : un rôle élevé hors des 2 admins officiels ferme la session
+  // et bloque l'écran (le serveur refuse déjà ce compte de son côté).
+  if (window.RevisyGardeRoles && window.RevisyGardeRoles.bloquerRole(profile, authUser, supabaseClient)) {
+    state.user = null;
+    return;
+  }
   state.user = {
     id: authUser.id,
     email: (profile && profile.email) || authUser.email,

@@ -187,7 +187,9 @@ function tableAbsente(res) {
 
   // ── 6. Fichiers internes ──────────────────────────────────────────────
   for (const fichier of ['/.env', '/package.json', '/server.js', '/tools/verifier-migration.js', '/MIGRATION_TOUT.sql']) {
-    const r = await fetch(`${PROD}${fichier}`);
+    // redirect: 'manual' — le serveur renvoie un scanner vers l'accueil : sans
+    // cela, fetch suivrait la redirection et l'audit verrait un 200 trompeur.
+    const r = await fetch(`${PROD}${fichier}`, { redirect: 'manual' });
     const expose = r.status === 200;
     control(`« ${fichier} » n'est pas exposé`, !expose, 'critique', `HTTP ${r.status}`);
   }
