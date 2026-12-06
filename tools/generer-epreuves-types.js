@@ -47,6 +47,8 @@ function main() {
       annee: document.annee,
       matiere: document.matiere,
       type: document.type,
+      // Nature : absente pour la session nationale (documents historiques).
+      ...(document.nature ? { nature: document.nature } : {}),
       source: { nom: document.sourceNom, url: document.sourceUrl, licence: document.licence },
       sources: Array.isArray(document.sources) ? document.sources : [],
       programme: document.programme || null,

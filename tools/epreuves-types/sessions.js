@@ -12,6 +12,16 @@
  */
 
 const ANNEES = [2000, 2001, 2002, 2003, 2004, 2005, 2006, 2007, 2008, 2009, 2010, 2011, 2012, 2013, 2014, 2015, 2016, 2017, 2018, 2019, 2020, 2021, 2022, 2023, 2024, 2025];
+const NATURES = [
+  // Session nationale : les documents historiques (identifiants inchangés).
+  { code: "national", libelle: "session nationale", entete: null, variantes: 8, premiereAnnee: 2000, examens: null },
+  // Natures ajoutées : épreuves d'ENTRAÎNEMENT rédigées en interne, jamais
+  // attribuées à un établissement réel. Elles couvrent les dix dernières
+  // sessions et restent filtrées par « nature » dans l'application.
+  { code: "departemental", libelle: "examen départemental", entete: "EXAMEN DÉPARTEMENTAL — ÉPREUVE D'ENTRAÎNEMENT", variantes: 2, premiereAnnee: 2016, examens: ["BEPC"] },
+  { code: "blanc", libelle: "examen blanc", entete: "EXAMEN BLANC — ÉPREUVE D'ENTRAÎNEMENT", variantes: 2, premiereAnnee: 2016, examens: ["BEPC", "BAC"] }
+];
+
 const LICENCE = "Document original Revisy — libre de reproduction et de rediffusion";
 const SOURCE_URL = "https://revisy.onrender.com";
 const PROGRAMME_URL = "https://enseignementsecondaire.gouv.bj/";
@@ -966,20 +976,20 @@ function blocBareme() {
   };
 }
 
-function blocsSujet(filiere, matiere, annee, banque, exercices) {
+function blocsSujet(filiere, matiere, annee, banque, exercices, nature) {
   const libelle = libelleFiliere(filiere);
         const srcs = sourcesPour(filiere, matiere);
   const blocs = [
     {
       type: "titre",
-      texte: `${ENTETES[filiere.examen]}${filiere.serie ? ` — SÉRIE ${filiere.serie}` : ""}`
+      texte: `${(nature && nature.entete) || ENTETES[filiere.examen]}${filiere.serie ? ` — SÉRIE ${filiere.serie}` : ""}`
     },
     {
       type: "consigne",
       lignes: [
         `ÉPREUVE DE ${matiere.toUpperCase()}`,
         `Durée : ${banque.duree} — Coefficient : ${banque.coefficient}`,
-        `Session de révision ${annee} (${libelle}). Les ${exercices.length} exercices sont obligatoires — total : 20 points.`
+        `Session de révision ${annee} (${libelle}${nature && nature.code !== "national" ? `, ${nature.libelle}` : ""}). ${exercices.length === 1 ? "L'exercice est obligatoire" : `Les ${exercices.length} exercices sont obligatoires`} — total : 20 points.`
       ]
     }
   ];
@@ -992,11 +1002,11 @@ function blocsSujet(filiere, matiere, annee, banque, exercices) {
   return blocs;
 }
 
-function blocsCorrige(filiere, matiere, annee, banque, exercices) {
+function blocsCorrige(filiere, matiere, annee, banque, exercices, nature) {
   const libelle = libelleFiliere(filiere);
         const srcs = sourcesPour(filiere, matiere);
   const blocs = [
-    { type: "titre", texte: `CORRIGÉ — ${matiere.toUpperCase()} (${libelle.toUpperCase()}, SESSION ${annee})` },
+    { type: "titre", texte: `CORRIGÉ — ${matiere.toUpperCase()} (${nature && nature.code !== "national" ? `${nature.libelle.toUpperCase()} — ` : ""}${libelle.toUpperCase()}, SESSION ${annee})` },
     {
       type: "consigne",
       lignes: [
@@ -1030,74 +1040,92 @@ function construireDocuments() {
       }
 
       ANNEES.forEach((annee, indexAnnee) => {
-        // Plusieurs variantes d'épreuve par session : chaque variante utilise
-        // un décalage différent sur la banque (plusieurs examens de révision).
-        for (let variante = 0; variante < 8; variante++) {
-        const exercices = [banque.exercices[(indexAnnee + variante) % banque.exercices.length]];
+        NATURES.forEach((nature) => {
+          if (annee < nature.premiereAnnee) return;
+          if (nature.examens && !nature.examens.includes(filiere.examen)) return;
 
-        const base = [
-          filiere.examen.toLowerCase(),
-          filiere.classe.toLowerCase(),
-          filiere.serie ? filiere.serie.toLowerCase() : null,
-          SLUGS[matiere] || matiere.toLowerCase(),
-          annee,
-          // Variante d'examen révisé : différencie les variantes entre elles.
-          `v${variante + 1}`
-        ].filter(Boolean).join("-");
+          // Plusieurs variantes d'épreuve par session : chaque variante utilise
+          // un décalage différent sur la banque (plusieurs examens de révision).
+          for (let variante = 0; variante < nature.variantes; variante++) {
+            const exercices = [banque.exercices[(indexAnnee + variante) % banque.exercices.length]];
 
-        const libelle = libelleFiliere(filiere);
-        const srcs = sourcesPour(filiere, matiere);
+            const base = [
+              filiere.examen.toLowerCase(),
+              filiere.classe.toLowerCase(),
+              filiere.serie ? filiere.serie.toLowerCase() : null,
+              SLUGS[matiere] || matiere.toLowerCase(),
+              annee,
+              // Variante d'examen révisé : différencie les variantes entre elles.
+              `v${variante + 1}`,
+              // La session nationale garde ses identifiants historiques.
+              nature.code === "national" ? null : nature.code
+            ].filter(Boolean).join("-");
 
-        documents.push({
-          id: `${base}-sujet`,
-          fichier: `${base}-sujet`,
-          titre: `Épreuve types de ${matiere} — ${libelle} (session ${annee})`,
-          description: `Sujet d'entraînement ${libelle}, session ${annee} : ${exercices.map((e) => e.titre.toLowerCase()).join(", ")}. Barème sur 20.`,
-          examen: filiere.examen,
-          niveau: filiere.niveau,
-          classe: filiere.classe,
-          serie: filiere.serie,
-          annee,
-          matiere,
-          type: "sujet",
-          sourceNom: "Revisy — épreuve type rédigée en interne",
-          sourceUrl: SOURCE_URL,
-          licence: LICENCE,
-          sources: srcs,
-          programme: {
-            titre: `Programme officiel — ${matiere} (${libelle})`,
-            url: PROGRAMME_URL,
-            licence: "domaine public (document officiel de l’état)",
-            langue: (srcs[0] && srcs[0].langue) || 'fr'
-          },
-          blocs: blocsSujet(filiere, matiere, annee, banque, exercices)
+            const libelle = libelleFiliere(filiere);
+            const srcs = sourcesPour(filiere, matiere);
+            // Intitulé commun au sujet et au corrigé.
+            const intitule = nature.code === "national"
+              ? `Épreuve types de ${matiere}`
+              : `Examen ${nature.code === "blanc" ? "blanc" : "départemental"} de ${matiere}`;
+            const natureDocument = nature.code === "national" ? {} : { nature: nature.code };
+
+            documents.push({
+              id: `${base}-sujet`,
+              fichier: `${base}-sujet`,
+              titre: `${intitule} — ${libelle} (session ${annee})`,
+              description: nature.code === "national"
+                ? `Sujet d'entraînement ${libelle}, session ${annee} : ${exercices.map((e) => e.titre.toLowerCase()).join(", ")}. Barème sur 20.`
+                : `Sujet d'entraînement type ${nature.libelle} ${libelle}, session ${annee} : ${exercices.map((e) => e.titre.toLowerCase()).join(", ")}. Barème sur 20.`,
+              examen: filiere.examen,
+              niveau: filiere.niveau,
+              classe: filiere.classe,
+              serie: filiere.serie,
+              annee,
+              matiere,
+              type: "sujet",
+              ...natureDocument,
+              sourceNom: "Revisy — épreuve type rédigée en interne",
+              sourceUrl: SOURCE_URL,
+              licence: LICENCE,
+              sources: srcs,
+              programme: {
+                titre: `Programme officiel — ${matiere} (${libelle})`,
+                url: PROGRAMME_URL,
+                licence: "domaine public (document officiel de l’état)",
+                langue: (srcs[0] && srcs[0].langue) || 'fr'
+              },
+              blocs: blocsSujet(filiere, matiere, annee, banque, exercices, nature)
+            });
+
+            documents.push({
+              id: `${base}-corrige`,
+              fichier: `${base}-corrige`,
+              titre: `Corrigé — ${intitule} (${libelle}, session ${annee})`,
+              description: nature.code === "national"
+                ? `Corrigé détaillé et barème de l'épreuve de ${matiere.toLowerCase()} (${libelle}, session ${annee}).`
+                : `Corrigé détaillé et barème de l'épreuve type ${nature.libelle} de ${matiere.toLowerCase()} (${libelle}, session ${annee}).`,
+              examen: filiere.examen,
+              niveau: filiere.niveau,
+              classe: filiere.classe,
+              serie: filiere.serie,
+              annee,
+              matiere,
+              type: "corrige",
+              ...natureDocument,
+              sourceNom: "Revisy — corrigé d'épreuve type rédigé en interne",
+              sourceUrl: SOURCE_URL,
+              licence: LICENCE,
+              sources: srcs,
+              programme: {
+                titre: `Programme officiel — ${matiere} (${libelle})`,
+                url: PROGRAMME_URL,
+                licence: "domaine public (document officiel de l’état)",
+                langue: (srcs[0] && srcs[0].langue) || 'fr'
+              },
+              blocs: blocsCorrige(filiere, matiere, annee, banque, exercices, nature)
+            });
+          }
         });
-
-        documents.push({
-          id: `${base}-corrige`,
-          fichier: `${base}-corrige`,
-          titre: `Corrigé — Épreuve types de ${matiere} (${libelle}, session ${annee})`,
-          description: `Corrigé détaillé et barème de l'épreuve de ${matiere.toLowerCase()} (${libelle}, session ${annee}).`,
-          examen: filiere.examen,
-          niveau: filiere.niveau,
-          classe: filiere.classe,
-          serie: filiere.serie,
-          annee,
-          matiere,
-          type: "corrige",
-          sourceNom: "Revisy — corrigé d'épreuve type rédigé en interne",
-          sourceUrl: SOURCE_URL,
-          licence: LICENCE,
-          sources: srcs,
-          programme: {
-            titre: `Programme officiel — ${matiere} (${libelle})`,
-            url: PROGRAMME_URL,
-            licence: "domaine public (document officiel de l’état)",
-            langue: (srcs[0] && srcs[0].langue) || 'fr'
-          },
-          blocs: blocsCorrige(filiere, matiere, annee, banque, exercices)
-        });
-        }
       });
     });
   });

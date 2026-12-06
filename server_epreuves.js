@@ -660,6 +660,8 @@ function listerEpreuvesTypes() {
     annee: doc.annee || null,
     matiere: doc.matiere || '',
     type: doc.type || 'sujet',
+    // « national » par défaut : les documents historiques n'ont pas le champ.
+    nature: doc.nature || 'national',
     source: doc.source || {},
     sources: Array.isArray(doc.sources) ? doc.sources : [],
     programme: doc.programme || null,
@@ -702,6 +704,7 @@ function filtrerEpreuvesTypes(filtres = {}) {
     if (f.niveau && doc.niveau !== String(f.niveau).toLowerCase()) return false;
     if (f.matiere && doc.matiere && groupeMatiere(doc.matiere) !== groupeMatiere(f.matiere)) return false;
     if (f.type && doc.type !== normaliserType(f.type)) return false;
+    if (f.nature && (doc.nature || 'national') !== String(f.nature)) return false;
     if (f.annee && doc.annee && String(doc.annee) !== String(f.annee)) return false;
     // Comme côté élève : un document sans classe (ou sans série) vaut
     // pour toutes les classes (ou toutes les séries). Un filtre strict
@@ -727,6 +730,8 @@ function presenterEpreuveType(doc) {
     annee: doc.annee || null,
     matiere: doc.matiere || '',
     type: doc.type || 'sujet',
+    // « national » par défaut : les documents historiques n'ont pas le champ.
+    nature: doc.nature || 'national',
     source: doc.source || {},
     // Document original : rediffusion libre, donc gratuit et accessible.
     isFree: true,
@@ -762,7 +767,9 @@ function facettesEpreuvesTypes(liste) {
     matieres: uniques(liste.map(e => e.matiere)),
     annees: Array.from(new Set(liste.map(e => e.annee).filter(Boolean))).sort((a, b) => b - a),
     classes: uniques(liste.map(e => e.classe)),
-    series: uniques(liste.map(e => e.serie))
+    series: uniques(liste.map(e => e.serie)),
+    // « nature » : session nationale, examen départemental ou examen blanc.
+    natures: uniques(liste.map(e => e.nature || 'national'))
   };
 }
 

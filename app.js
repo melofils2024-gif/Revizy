@@ -7258,7 +7258,7 @@ const EPREUVES_AFFICHAGE_MAX = 96;
 
 const etatEpreuves = {
   catalogue: [],
-  filtres: { pays: '', niveau: '', matiere: '', annee: '', type: '', classe: '', serie: '' },
+  filtres: { pays: '', niveau: '', matiere: '', annee: '', type: '', nature: '', classe: '', serie: '' },
   // Pages d'épreuves types déjà téléchargées (déjà filtrées par le serveur).
   types: [],
   typesTotal: 0,
@@ -7299,6 +7299,10 @@ function epreuveFiltree() {
     if (f.matiere && cleMatiere(e.matiere) !== cleFiltre) return false;
     if (f.annee && String(e.annee) !== String(f.annee)) return false;
     if (f.type && e.type !== f.type) return false;
+    // Les épreuves de la base sont des sessions nationales : elles ne
+    // doivent pas rester affichées quand l'élève demande un examen
+    // départemental ou blanc (servis par /v1/epreuves-types).
+    if (f.nature && (e.nature || 'national') !== f.nature) return false;
     if (f.classe && e.classe && e.classe !== f.classe) return false;
     if (f.serie && e.serie && e.serie !== f.serie) return false;
     return true;
@@ -7316,6 +7320,7 @@ function parametresEpreuves(page) {
   if (f.matiere) params.set('matiere', f.matiere);
   if (f.annee) params.set('annee', f.annee);
   if (f.type) params.set('type', f.type);
+  if (f.nature) params.set('nature', f.nature);
   params.set('page', String(Math.max(1, Number(page) || 1)));
   params.set('limite', String(EPREUVES_PAGE_TAILLE));
   return params;
@@ -7452,18 +7457,19 @@ async function loadEpreuves() {
   const params = new URLSearchParams();
   if (f.pays) params.set('pays', f.pays);
   params.set('limite', String(EPREUVES_PAGE_TAILLE));
+  // Les épreuves types arrivent juste après par /v1/epreuves-types : inutile
+  // que le serveur recalcule la même page de repli pour la jeter ici.
+  params.set('repli', '0');
 
   conteneur.innerHTML = '<p class="text-muted" style="padding:14px 0;">Chargement des épreuves…</p>';
-  // Les épreuves ne sont servies qu'à un élève connecté : sans jeton, inutile
-  // d'appeler le serveur (il répondrait 401).
   const jeton = await getAccessToken();
   if (!jeton) {
+    // Le serveur refuse le catalogue sans jeton : inutile de l'appeler.
     conteneur.innerHTML = `<p class="text-muted" style="padding:14px 0;">${escapeStr(T('epreuves.connexion'))}</p>`;
     return;
   }
   try {
-    const token = jeton;
-    const headers = { Authorization: `Bearer ${token}` };
+    const headers = { Authorization: `Bearer ${jeton}` };
 
     // Les deux sources partent en même temps : la page d'épreuves types
     // (quelques kilo-octets) s'affiche tout de suite, le catalogue de la
@@ -7478,13 +7484,10 @@ async function loadEpreuves() {
 
     const data = await promesseBase;
     if (data && data.success) {
-      // « base » ou « epreuves-types » (repli sur les documents du dépôt).
-      // Dans le second cas le serveur renvoie déjà la première page d'épreuves
-      // types : on ne la garde pas en double.
+      // `repli=0` : la réponse ne contient que le catalogue de la base ; les
+      // épreuves types sont déjà chargées par /v1/epreuves-types.
       etatEpreuves.source = data.source || 'base';
-      etatEpreuves.catalogue = (etatEpreuves.source === 'epreuves-types')
-        ? []
-        : (Array.isArray(data.epreuves) ? data.epreuves : []);
+      etatEpreuves.catalogue = Array.isArray(data.epreuves) ? data.epreuves : [];
       renderEpreuves();
     }
     epreuvesChargees = true;
@@ -7518,8 +7521,9 @@ async function chargerEpreuvesTypes(page) {
   }
   try {
     const token = await getAccessToken();
+    if (!token) return; // Le serveur refuse le catalogue sans jeton.
     const reponse = await fetch(`${API_BASE_URL}/epreuves-types?${parametresEpreuves(pageDemandee).toString()}`, {
-      headers: token ? { Authorization: `Bearer ${token}` } : {}
+      headers: { Authorization: `Bearer ${token}` }
     });
     const data = await reponse.json().catch(() => ({}));
     if (!reponse.ok || !data.success) return;
@@ -7600,7 +7604,7 @@ function renderSourcesEpreuves() {
             const formats = Array.isArray(d.formats) ? d.formats : [];
             const actions = formats.map(f => `
               <button class="btn btn-primary" style="font-size:0.8rem; padding:7px 12px;"
-                 onclick="telechargerEpreuveType(${jsArg(f.nom)}, ${jsArg((f.format || '').toUpperCase())})" title="${escapeStr(T('epreuves.sourcesOuvrir'))}">📥 ${escapeStr((f.format || '').toUpperCase())}</button>`).join('');
+                 onclick="telechargerEpreuveType(${jsArg(f.nom)})" title="${escapeStr(T('epreuves.sourcesOuvrir'))}">📥 ${escapeStr((f.format || '').toUpperCase())}</button>`).join('');
             return `
               <div style="padding:10px 12px; border:1px solid #e2e8f0; border-radius:10px; background:#fff;">
                 <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:4px;">
@@ -7714,6 +7718,11 @@ function renderEpreuves() {
       ? '<span class="mini-badge" style="background:#e0f2fe;color:#075985;">🌍 ' + escapeStr(String(e.pays || '').toUpperCase()) + ' — 200 FCFA</span>'
       : '';
     const annee = e.annee ? `<span class="mini-badge">${escapeStr(String(e.annee))}</span>` : '';
+    // Nature de l'épreuve : session nationale (rien à signaler), examen
+    // départemental ou examen blanc.
+    const badgeNature = (e.nature === 'departemental' || e.nature === 'blanc')
+      ? `<span class="mini-badge" style="background:#ede9fe;color:#5b21b6;">${escapeStr(T(e.nature === 'blanc' ? 'epreuves.natureBlanc' : 'epreuves.natureDepartemental'))}</span>`
+      : '';
     const matiere = `<span class="mini-badge">${escapeStr(e.matiere)}</span>`;
     const pages = e.pages ? `<span class="mini-badge">${escapeStr(String(e.pages))} p.</span>` : '';
     const format = e.formatLabel ? `<span class="mini-badge">${escapeStr(e.formatLabel)}</span>` : '';
@@ -7743,7 +7752,7 @@ function renderEpreuves() {
       const formats = Array.isArray(e.formats) ? e.formats : [];
       action = formats.map(f => `
         <button class="btn btn-primary" style="font-size:0.82rem; padding:8px 13px;"
-           onclick="telechargerEpreuveType(${jsArg(f.nom)}, ${jsArg((f.format || '').toUpperCase())})"
+           onclick="telechargerEpreuveType(${jsArg(f.nom)})"
            >📥 ${escapeStr((f.format || '').toUpperCase())}</button>`).join('');
     } else if (gratuit) {
       action = `<button class="btn btn-primary" onclick="telechargerEpreuve(${jsArg(e.id)})">📥 ${escapeStr(T('epreuves.telechargerSujet'))}</button>`;
@@ -7757,7 +7766,7 @@ function renderEpreuves() {
 
     return `
       <div class="client-unlocked-card" style="border:1px solid #e2e8f0;border-radius:12px;padding:16px;background:#fff;">
-        <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:8px;">${badge}${badgePays}${annee}${matiere}${ciblage}${format}${pages}</div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:8px;">${badge}${badgePays}${badgeNature}${annee}${matiere}${ciblage}${format}${pages}</div>
         <h4 style="margin:0 0 6px;color:#0f172a;font-size:1rem;">${escapeStr(e.titre)}</h4>
         ${e.description ? `<p style="font-size:0.85rem;color:#475569;margin:0;">${escapeStr(e.description)}</p>` : ''}
         ${qualite}
@@ -7812,7 +7821,7 @@ function ouvrirFichier(url) {
  * ramène l'élève à la connexion. Un simple lien <a download> ne peut pas
  * envoyer d'en-tête, d'où ce téléchargement par fetch + blob.
  */
-async function telechargerEpreuveType(nomFichier, libelle) {
+async function telechargerEpreuveType(nomFichier) {
   const nom = String(nomFichier || '');
   if (!nom) return;
   try {
@@ -7840,7 +7849,7 @@ async function telechargerEpreuveType(nomFichier, libelle) {
     lien.click();
     safeTimeout(() => { try { lien.remove(); URL.revokeObjectURL(url); } catch (e) { /* ignore */ } }, 30000);
   } catch (e) {
-    alert('Téléchargement impossible : ' + (e.message || 'erreur réseau') + (libelle ? ' (' + libelle + ')' : ''));
+    alert('Téléchargement impossible : ' + (e.message || 'erreur réseau'));
   }
 }
 
@@ -7948,12 +7957,14 @@ function onEpreuveFiltreChange() {
   const matiere = document.getElementById('epreuveMatiere');
   const annee = document.getElementById('epreuveAnnee');
   const type = document.getElementById('epreuveType');
+  const nature = document.getElementById('epreuveNature');
   const classe = document.getElementById('epreuveClasse');
   const serie = document.getElementById('epreuveSerie');
   f.niveau = niveau ? niveau.value : '';
   f.matiere = matiere ? matiere.value : '';
   f.annee = annee ? annee.value : '';
   f.type = type ? type.value : '';
+  f.nature = nature ? nature.value : '';
   f.classe = classe ? classe.value : '';
   f.serie = serie ? serie.value : '';
   // Changer d'examen réaligne la classe et la série sur celles de
