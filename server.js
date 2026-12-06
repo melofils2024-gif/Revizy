@@ -274,14 +274,55 @@ const SUPABASE_SERVICE_KEY = process.env.SUPABASE_SERVICE_KEY
                           || '';
 
 /**
- * Appel REST Supabase minimal (GET/POST/PATCH PostgREST ou RPC).
- * @param {string} endpoint  ex: "/rest/v1/rpc/get_curriculum_topics"
- * @param {object} body      payload JSON pour les RPC POST
- * @param {string} method    méthode HTTP (GET par défaut, POST si body)
- * @returns {Promise<any>}   données parsées ou null en cas d'erreur
+ * Quelle clé sert aux appels serveur ? (aucun secret renvoyé)
+ * « service » = SUPABASE_SERVICE_KEY, « repli » = clé publique uniquement,
+ * « absente » = rien du tout : la base n'est même pas interrogée.
  */
-async function supabaseFetch(endpoint, body = null, method = null) {
-  if (!SUPABASE_URL || !SUPABASE_SERVICE_KEY) return null;
+function etatCleSupabase() {
+  if (!SUPABASE_URL) return { etat: 'absente', variable: 'SUPABASE_URL' };
+  if (process.env.SUPABASE_SERVICE_KEY) return { etat: 'service', variable: 'SUPABASE_SERVICE_KEY' };
+  if (process.env.SUPABASE_ANON_KEY) return { etat: 'repli', variable: 'SUPABASE_ANON_KEY' };
+  return { etat: 'absente', variable: 'SUPABASE_SERVICE_KEY' };
+}
+
+/**
+ * Bloc `configuration` renvoyé avec les erreurs : il dit avec quelle clé la
+ * base a été interrogée, pour ne pas confondre « clé service absente » (le
+ * serveur lit avec la clé publique, droits réduits) et « migration absente ».
+ * Aucun secret : seulement le nom de la clé effectivement utilisée.
+ */
+function blocConfigurationSupabase(cle) {
+  const service = cle.etat === 'service';
+  const bloc = {
+    cleUtilisee: service ? 'service' : (cle.etat === 'repli' ? 'publique' : 'aucune'),
+    cleService: service
+  };
+  if (cle.etat === 'repli') {
+    bloc.note = 'SUPABASE_SERVICE_KEY absente : la base est interrogée avec la clé publique '
+      + '(droits RLS réduits). Renseigner la clé service sur l’hébergeur ; ce n’est pas un problème de migration.';
+  }
+  return bloc;
+}
+
+/**
+ * Appel REST Supabase minimal (GET/POST/PATCH PostgREST ou RPC).
+ * @param {string} endpoint   ex: "/rest/v1/rpc/get_curriculum_topics"
+ * @param {object} body       payload JSON pour les RPC POST
+ * @param {string} method     méthode HTTP (GET par défaut, POST si body)
+ * @param {object} diagnostic objet rempli en cas d'échec ({statut, code, message}) :
+ *                            permet à l'appelant de distinguer une RPC absente
+ *                            (PGRST202) d'une base injoignable. Optionnel :
+ *                            sans lui, le comportement reste identique.
+ * @returns {Promise<any>}    données parsées ou null en cas d'erreur
+ */
+async function supabaseFetch(endpoint, body = null, method = null, diagnostic = null) {
+  const noterEchec = (info) => {
+    if (diagnostic && typeof diagnostic === 'object') Object.assign(diagnostic, info);
+  };
+  if (!SUPABASE_URL || !SUPABASE_SERVICE_KEY) {
+    noterEchec({ statut: 0, code: 'CONFIGURATION_ABSENTE', message: 'Aucune clé Supabase côté serveur' });
+    return null;
+  }
   try {
     const url = SUPABASE_URL.replace(/\/$/, '') + endpoint;
     const options = {
@@ -295,11 +336,23 @@ async function supabaseFetch(endpoint, body = null, method = null) {
     };
     if (body) options.body = JSON.stringify(body);
     const res = await fetchDelai(url, options);
-    if (!res.ok) return null;
+    if (!res.ok) {
+      // PostgREST explique l'échec en JSON : PGRST202 = fonction absente
+      // (migration non appliquée), PGRST205 = table absente, 401/403 = clé
+      // insuffisante. On remonte ce diagnostic à l'appelant.
+      const detail = await res.json().catch(() => null);
+      noterEchec({
+        statut: res.status,
+        code: (detail && detail.code) || null,
+        message: (detail && detail.message) || null
+      });
+      return null;
+    }
     if (res.status === 204) return { ok: true };
     const text = await res.text();
     return text ? JSON.parse(text) : { ok: true };
   } catch (e) {
+    noterEchec({ statut: 0, code: 'RESEAU', message: e.message });
     console.warn('supabaseFetch error:', e.message);
     return null;
   }
@@ -4125,16 +4178,79 @@ async function handleGetChaptersForStudent(req, res) {
       return;
     }
 
+    // Distinguer « configuration incomplète » de « migration absente » : sans
+    // cela, les deux cas sortaient en 500 avec le même message générique.
+    const cleSupabase = etatCleSupabase();
+    if (cleSupabase.etat === 'absente') {
+      sendJson(res, 503, {
+        success: false,
+        code: 'CONFIGURATION_INCOMPLETE',
+        error: 'Configuration Supabase incomplète sur le serveur',
+                  variable: cleSupabase.variable,
+          configuration: blocConfigurationSupabase(cleSupabase),
+          detail: 'Aucune clé Supabase côté serveur : la base n’a pas été interrogée. Ce n’est pas un problème de migration.'
+      });
+      return;
+    }
+
+    const diagnostic = {};
     const rows = await supabaseFetch('/rest/v1/rpc/get_chapters_for_student', {
       p_niveau: niveau,
       p_pays: pays || null,
       p_classe: classe || null,
       p_serie: serie || null,
       p_subject_id: subjectId || null
-    });
+    }, null, diagnostic);
 
     if (!Array.isArray(rows)) {
-      sendJson(res, 500, { success: false, error: 'Erreur de récupération des chapitres' });
+      const codePostgrest = String(diagnostic.code || '');
+      const statutHttp = Number(diagnostic.statut || 0);
+
+      // PGRST202 + 404 : la fonction n'existe pas en base → migration à passer.
+      if (codePostgrest === 'PGRST202' || statutHttp === 404) {
+        sendJson(res, 503, {
+          success: false,
+          code: 'RPC_ABSENTE',
+          error: 'Migration manquante : la fonction get_chapters_for_student n’existe pas en base',
+          migration: 'MIGRATION_13_schema_cours_pays_classe.sql',
+          configuration: blocConfigurationSupabase(cleSupabase),
+          detail: diagnostic.message || null
+        });
+        return;
+      }
+
+      if (codePostgrest === 'PGRST205') {
+        sendJson(res, 503, {
+          success: false,
+          code: 'TABLE_ABSENTE',
+          error: 'Migration manquante : une table utilisée par get_chapters_for_student n’existe pas en base',
+          migration: 'MIGRATION_13_schema_cours_pays_classe.sql',
+          configuration: blocConfigurationSupabase(cleSupabase),
+          detail: diagnostic.message || null
+        });
+        return;
+      }
+
+      if (codePostgrest === 'CONFIGURATION_ABSENTE') {
+        sendJson(res, 503, {
+          success: false,
+          code: 'CONFIGURATION_INCOMPLETE',
+          error: 'Configuration Supabase incomplète sur le serveur',
+          variable: 'SUPABASE_SERVICE_KEY',
+          cleService: false,
+          detail: diagnostic.message || null
+        });
+        return;
+      }
+
+      sendJson(res, 502, {
+        success: false,
+        code: statutHttp === 401 || statutHttp === 403 ? 'CLE_SERVICE_REFUSEE' : 'SUPABASE_INDISPONIBLE',
+        error: 'Erreur de récupération des chapitres',
+        statut: statutHttp || null,
+        configuration: blocConfigurationSupabase(cleSupabase),
+        detail: diagnostic.message || null
+      });
       return;
     }
 
@@ -4916,18 +5032,27 @@ async function journaliserAdmin(userId, action, cible, details) {
 }
 
 // ── Approbation propriétaire pour connexion admin (2 admins) ─────────
-const ADMIN_LOGIN_APPROVAL_REQUIRED = String(process.env.ADMIN_LOGIN_APPROVAL_REQUIRED || 'on').toLowerCase() !== 'off';
 const ADMIN_APPROVAL_TTL_MINUTES = Math.max(2, Math.min(60, Number(process.env.ADMIN_APPROVAL_TTL_MINUTES || 10)));
 const ADMIN_APPROVAL_FAIL_CLOSED = String(process.env.ADMIN_APPROVAL_FAIL_CLOSED || 'on').toLowerCase() !== 'off';
 const ADMIN_APPROVAL_OWNER_EMAILS = (process.env.ADMIN_APPROVAL_OWNER_EMAILS || ADMIN_EMAILS_OFFICIELS.join(','))
   .split(',').map(s => s.trim().toLowerCase()).filter(Boolean);
 const ADMIN_APPROVAL_EMAIL_PROVIDER = String(process.env.ADMIN_APPROVAL_EMAIL_PROVIDER || '').trim().toLowerCase(); // resend | console | ''
 const RESEND_API_KEY = String(process.env.RESEND_API_KEY || '').trim();
+// Intention déclarée : elle n'est appliquée que si le fournisseur est prêt.
+const ADMIN_LOGIN_APPROVAL_DEMANDE = String(process.env.ADMIN_LOGIN_APPROVAL_REQUIRED || 'on').toLowerCase() !== 'off';
+
 // Un envoi d'e-mail d'approbation ne doit jamais bloquer la connexion admin :
 // au-delà de ce délai, on considère Resend injoignable et on échoue proprement
 // (fail-closed, avec un message explicite).
 const RESEND_TIMEOUT_MS = Math.max(2000, Math.min(30000, Number(process.env.RESEND_TIMEOUT_MS || 10000)));
 const MAIL_FROM = String(process.env.MAIL_FROM || process.env.SMTP_FROM || 'Revisy <no-reply@revisy.app>').trim();
+// La double validation ne peut fonctionner que si un e-mail peut réellement
+// partir. Tant que le fournisseur n'est pas utilisable (RESEND_API_KEY ou
+// MAIL_FROM absents), l'exiger enfermerait les 2 admins dehors : la demande
+// est donc suspendue et l'accès reste protégé par mot de passe + TOTP.
+const ADMIN_APPROVAL_FOURNISSEUR_PRET = ADMIN_APPROVAL_EMAIL_PROVIDER === 'console'
+  || (ADMIN_APPROVAL_EMAIL_PROVIDER === 'resend' && Boolean(RESEND_API_KEY) && Boolean(MAIL_FROM));
+const ADMIN_LOGIN_APPROVAL_REQUIRED = ADMIN_LOGIN_APPROVAL_DEMANDE && ADMIN_APPROVAL_FOURNISSEUR_PRET;
 const ADMIN_APPROVAL_DEV_ECHO = String(process.env.ADMIN_APPROVAL_DEV_ECHO || '').toLowerCase() === 'on';
 const adminApprovalMem = new Map(); // fallback mémoire {id -> record}
 
@@ -7650,14 +7775,16 @@ async function auditerAdminsNonAutorises() {
  */
 function diagnosticEmailApprobation() {
   if (!ADMIN_LOGIN_APPROVAL_REQUIRED) {
-    console.warn('[ADMIN_APPROVAL] Double validation désactivée (ADMIN_LOGIN_APPROVAL_REQUIRED=off).');
+    if (!ADMIN_LOGIN_APPROVAL_DEMANDE) {
+      console.warn('[ADMIN_APPROVAL] Double validation désactivée (ADMIN_LOGIN_APPROVAL_REQUIRED=off).');
+      return;
+    }
+    console.warn('[ADMIN_APPROVAL] Double validation DEMANDÉE mais suspendue : aucun fournisseur d’e-mail utilisable '
+      + `(ADMIN_APPROVAL_EMAIL_PROVIDER=${ADMIN_APPROVAL_EMAIL_PROVIDER || 'vide'}, RESEND_API_KEY=${RESEND_API_KEY ? 'définie' : 'absente'}). `
+      + 'L’accès admin reste protégé par mot de passe + TOTP ; définir RESEND_API_KEY et MAIL_FROM pour l’activer.');
     return;
   }
   if (ADMIN_APPROVAL_EMAIL_PROVIDER === 'resend') {
-    if (!RESEND_API_KEY) {
-      console.error('[ADMIN_APPROVAL] ADMIN_APPROVAL_EMAIL_PROVIDER=resend sans RESEND_API_KEY : aucun e-mail ne partira et la connexion admin restera bloquée (fail-closed).');
-      return;
-    }
     console.info(`[ADMIN_APPROVAL] E-mails d’approbation via Resend — expéditeur « ${MAIL_FROM} », destinataires : ${ownersApprobateurs().join(', ') || 'aucun'}.`);
     return;
   }
@@ -7665,7 +7792,7 @@ function diagnosticEmailApprobation() {
     console.warn('[ADMIN_APPROVAL] Mode console : les liens d’approbation seront écrits dans les logs (à réserver au développement).');
     return;
   }
-  console.error('[ADMIN_APPROVAL] Aucun fournisseur d’e-mail configuré (ADMIN_APPROVAL_EMAIL_PROVIDER) : la connexion admin restera bloquée en fail-closed.');
+  console.error('[ADMIN_APPROVAL] Aucun fournisseur d’e-mail configuré (ADMIN_APPROVAL_EMAIL_PROVIDER) : la double validation est suspendue.');
 }
 
 // Le serveur n'est démarré que s'il est exécuté directement : les fonctions

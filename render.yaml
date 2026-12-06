@@ -85,9 +85,12 @@ services:
       - key: ADMIN_MFA_REQUIS
         value: "on"
       # ── Double validation par e-mail (2 admins) ──────────
-      # Sans fournisseur d'e-mail, la connexion admin reste bloquée
-      # (fail-closed). RESEND_API_KEY et MAIL_FROM sont des secrets :
-      # à renseigner dans le dashboard Render avant de redéployer.
+      # La valeur ci-dessous exprime l'intention : le serveur ne l'applique
+      # que si un e-mail peut réellement partir (ADMIN_APPROVAL_EMAIL_PROVIDER
+      # + RESEND_API_KEY + MAIL_FROM). Tant que ces secrets ne sont pas
+      # renseignés dans le dashboard Render, la double validation est
+      # suspendue et l'accès admin reste protégé par mot de passe + TOTP :
+      # le blueprint ne peut donc pas enfermer les admins dehors.
       - key: ADMIN_LOGIN_APPROVAL_REQUIRED
         value: "on"
       - key: ADMIN_APPROVAL_FAIL_CLOSED

@@ -7,6 +7,9 @@ tools/test-results.json
 tools/*.log
 tools/*.err
 
+# Journaux d'application des migrations (locaux, jamais versionnés)
+migrations/journaux/
+
 # Cache IA durable (généré à l'exécution, jamais versionné)
 cache/
 
