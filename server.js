@@ -271,18 +271,20 @@ const DEFAULT_SUPABASE_ANON_KEY = 'sb_publishable_VWHn1X2kqZmlBRdcm-7GHw_0NFLwV3
 const SUPABASE_URL     = process.env.SUPABASE_URL     || DEFAULT_SUPABASE_URL;
 const SUPABASE_SERVICE_KEY = process.env.SUPABASE_SERVICE_KEY
                           || process.env.SUPABASE_ANON_KEY
-                          || '';
+                          || DEFAULT_SUPABASE_ANON_KEY;
 
 /**
  * Quelle clé sert aux appels serveur ? (aucun secret renvoyé)
- * « service » = SUPABASE_SERVICE_KEY, « repli » = clé publique uniquement,
+ * « service » = SUPABASE_SERVICE_KEY, « repli » = clé publique uniquement
+ * (variable SUPABASE_ANON_KEY, ou à défaut la clé publique par défaut du
+ * dépôt : la lecture fonctionne sans aucune variable sur l'hébergeur),
  * « absente » = rien du tout : la base n'est même pas interrogée.
  */
 function etatCleSupabase() {
   if (!SUPABASE_URL) return { etat: 'absente', variable: 'SUPABASE_URL' };
   if (process.env.SUPABASE_SERVICE_KEY) return { etat: 'service', variable: 'SUPABASE_SERVICE_KEY' };
   if (process.env.SUPABASE_ANON_KEY) return { etat: 'repli', variable: 'SUPABASE_ANON_KEY' };
-  return { etat: 'absente', variable: 'SUPABASE_SERVICE_KEY' };
+  return { etat: 'repli', variable: 'SUPABASE_ANON_KEY', defaut: true };
 }
 
 /**
@@ -297,9 +299,13 @@ function blocConfigurationSupabase(cle) {
     cleUtilisee: service ? 'service' : (cle.etat === 'repli' ? 'publique' : 'aucune'),
     cleService: service
   };
+  if (cle.defaut) bloc.source = 'clé publique par défaut du dépôt';
   if (cle.etat === 'repli') {
-    bloc.note = 'SUPABASE_SERVICE_KEY absente : la base est interrogée avec la clé publique '
-      + '(droits RLS réduits). Renseigner la clé service sur l’hébergeur ; ce n’est pas un problème de migration.';
+    bloc.note = cle.defaut
+      ? 'SUPABASE_SERVICE_KEY absente : la base est interrogée avec la clé publique par défaut '
+        + 'du dépôt (RLS appliquée). La lecture fonctionne ; les écritures serveur exigent la clé service.'
+      : 'SUPABASE_SERVICE_KEY absente : la base est interrogée avec la clé publique '
+        + '(droits RLS réduits). Renseigner la clé service sur l’hébergeur ; ce n’est pas un problème de migration.';
   }
   return bloc;
 }
