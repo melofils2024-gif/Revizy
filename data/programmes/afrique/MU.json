@@ -1,0 +1,17 @@
+{
+  "pays": "MU",
+  "nom": "Maurice",
+  "source_officielle": "Mauritius Institute of Education / Ministry of Education",
+  "url_source": "https://education.govmu.org/Pages/Education%20Sectors/Secondary%20Education/Secondary-School-Curriculum.aspx",
+  "annee_programme": "",
+  "verifie": false,
+  "niveaux": {
+    "brevet": {
+      "matieres": {}
+    },
+    "bac": {
+      "series": {}
+    }
+  },
+  "notes": "Lower Secondary (Grades 7-9) national curriculum; Upper Secondary Cambridge GCE. Mapper avec prudence."
+}

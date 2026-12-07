@@ -1,0 +1,17 @@
+{
+  "pays": "DJ",
+  "nom": "Djibouti",
+  "source_officielle": "CRIPEN / Ministère de l'Éducation nationale et de la Formation professionnelle (Djibouti)",
+  "url_source": "https://cripen.dj/wp-content/uploads/2025/05/Programmes-compile-seconde.pdf",
+  "annee_programme": "2025",
+  "verifie": false,
+  "niveaux": {
+    "brevet": {
+      "matieres": {}
+    },
+    "bac": {
+      "series": {}
+    }
+  },
+  "notes": "Programmes secondaires compilés disponibles (ex. Seconde). Extraire par niveau/matière."
+}

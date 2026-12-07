@@ -1,0 +1,17 @@
+{
+  "pays": "BF",
+  "nom": "Burkina Faso",
+  "source_officielle": "Ministère de l'Éducation nationale (Burkina Faso) - à confirmer",
+  "url_source": "",
+  "annee_programme": "",
+  "verifie": false,
+  "niveaux": {
+    "brevet": {
+      "matieres": {}
+    },
+    "bac": {
+      "series": {}
+    }
+  },
+  "notes": "Curriculum secondaire à sourcer officiellement (BEPC/BAC, séries A,C,D)."
+}

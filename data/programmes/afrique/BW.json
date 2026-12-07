@@ -1,0 +1,17 @@
+{
+  "pays": "BW",
+  "nom": "Botswana",
+  "source_officielle": "Ministry of Education (Botswana) - à confirmer",
+  "url_source": "",
+  "annee_programme": "",
+  "verifie": false,
+  "niveaux": {
+    "brevet": {
+      "matieres": {}
+    },
+    "bac": {
+      "series": {}
+    }
+  },
+  "notes": "Curriculum BGCSE/JCE à sourcer officiellement."
+}

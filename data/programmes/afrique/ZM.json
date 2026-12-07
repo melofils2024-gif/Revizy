@@ -1,0 +1,17 @@
+{
+  "pays": "ZM",
+  "nom": "Zambie",
+  "source_officielle": "Zambia Curriculum Development Centre / Ministry of Education",
+  "url_source": "https://www.edu.gov.zm/?page_id=1142",
+  "annee_programme": "",
+  "verifie": false,
+  "niveaux": {
+    "brevet": {
+      "matieres": {}
+    },
+    "bac": {
+      "series": {}
+    }
+  },
+  "notes": "Syllabi Form 1-4 disponibles."
+}

@@ -1,0 +1,17 @@
+{
+  "pays": "KE",
+  "nom": "Kenya",
+  "source_officielle": "KICD/Kenya curriculum (CBC/8-4-4 transition) - à confirmer",
+  "url_source": "https://kicd.ac.ke/cbc-materials/curriculum-designs/",
+  "annee_programme": "",
+  "verifie": false,
+  "niveaux": {
+    "brevet": {
+      "matieres": {}
+    },
+    "bac": {
+      "series": {}
+    }
+  },
+  "notes": "Kenya en transition CBC; vérifier mapping JSS/SSS vs niveaux Revisy."
+}

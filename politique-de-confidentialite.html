@@ -94,6 +94,18 @@
           <td>[Durée]</td>
         </tr>
         <tr>
+          <td>Visites du site, même sans compte : identifiant visiteur (cookie <code>revisy_vid</code>, anonyme) et adresse IP, toutes deux hachées (SHA-256)</td>
+          <td>Comprendre la fréquentation du site et l'activité des visiteurs non inscrits (voir la page <a href="/cookies">Cookies</a>).</td>
+          <td>Intérêt légitime (mesure anonyme)</td>
+          <td>180 jours (purge prévue) ; le cookie expire après un an.</td>
+        </tr>
+        <tr>
+          <td>Visites du site anonymes : page demandée, origine approximative, type d'appareil, navigateur, pays</td>
+          <td>Adapter l'affichage et analyser la fréquentation par page, origine et appareil.</td>
+          <td>Intérêt légitime (mesure anonyme)</td>
+          <td>180 jours (purge prévue)</td>
+        </tr>
+        <tr>
           <td>Messages envoyés au tuteur IA</td>
           <td>Fournir la réponse pédagogique demandée.</td>
           <td>Exécution du contrat</td>
@@ -105,7 +117,7 @@
 
     <h2>3. Qui a accès à vos données ?</h2>
     <ul>
-      <li><strong>Supabase</strong> — hébergement de la base de données, gestion des comptes et de l'authentification.</li>
+      <li><strong>Supabase</strong> — hébergement de la base de données, gestion des comptes et de l'authentification. La table des visites anonymes (<code>site_visits</code>) est créée avec accès réservé à la clé service du serveur ; le navigateur n'y a jamais accès.</li>
       <li><strong>FedaPay</strong> — encaissement des paiements : seules les informations nécessaires au paiement lui sont transmises (montant, référence de transaction).</li>
       <li><strong>Render</strong> — hébergement du serveur applicatif, qui traite les requêtes et applique les règles d'accès.</li>
       <li><strong>Le fournisseur de modèle d'intelligence artificielle</strong> — reçoit uniquement le texte de la question posée au tuteur (et, pour la génération d'un cours, le programme officiel correspondant), afin de produire la réponse. Aucune donnée de compte (nom, e-mail, identifiant) ne lui est transmise.</li>

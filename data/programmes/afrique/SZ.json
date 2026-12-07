@@ -1,0 +1,17 @@
+{
+  "pays": "SZ",
+  "nom": "Eswatini",
+  "source_officielle": "Ministry of Education (Eswatini) - à confirmer",
+  "url_source": "",
+  "annee_programme": "",
+  "verifie": false,
+  "niveaux": {
+    "brevet": {
+      "matieres": {}
+    },
+    "bac": {
+      "series": {}
+    }
+  },
+  "notes": "Curriculum SGCSE/JC à sourcer officiellement."
+}

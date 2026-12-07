@@ -1,0 +1,17 @@
+{
+  "pays": "ZW",
+  "nom": "Zimbabwe",
+  "source_officielle": "Ministry of Primary and Secondary Education (Zimbabwe) - à confirmer",
+  "url_source": "",
+  "annee_programme": "",
+  "verifie": false,
+  "niveaux": {
+    "brevet": {
+      "matieres": {}
+    },
+    "bac": {
+      "series": {}
+    }
+  },
+  "notes": "Curriculum ZIMSEC (O-Level/A-Level) à sourcer officiellement."
+}

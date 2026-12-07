@@ -1,0 +1,17 @@
+{
+  "pays": "CF",
+  "nom": "République centrafricaine",
+  "source_officielle": "Ministère de l'Éducation (RCA) - à confirmer",
+  "url_source": "",
+  "annee_programme": "",
+  "verifie": false,
+  "niveaux": {
+    "brevet": {
+      "matieres": {}
+    },
+    "bac": {
+      "series": {}
+    }
+  },
+  "notes": "Programmes secondaires à sourcer officiellement."
+}

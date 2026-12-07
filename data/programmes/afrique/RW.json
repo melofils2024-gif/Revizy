@@ -1,0 +1,17 @@
+{
+  "pays": "RW",
+  "nom": "Rwanda",
+  "source_officielle": "Rwanda Basic Education Board (REB)",
+  "url_source": "https://elearning.reb.rw/course/index.php?categoryid=156",
+  "annee_programme": "",
+  "verifie": false,
+  "niveaux": {
+    "brevet": {
+      "matieres": {}
+    },
+    "bac": {
+      "series": {}
+    }
+  },
+  "notes": "Syllabi O-Level/A-Level disponibles sur REB e-learning."
+}

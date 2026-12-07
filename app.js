@@ -6581,19 +6581,103 @@ function getAuthConfirmationRedirectUrl() {
 
 async function handleAuthConfirmationReturn() {
   const callbackUrl = new URL(window.location.href);
-  if (callbackUrl.searchParams.get('auth') !== 'confirmed') return false;
+  const hashParams = new URLSearchParams(String(callbackUrl.hash || '').replace(/^#/, ''));
+  const marqueur = callbackUrl.searchParams.get('auth') === 'confirmed';
+  // Un lien invalide ou déjà utilisé revient avec ?error_code=… (ou #error=…).
+  // Sans ce test, le site annonçait « Adresse confirmée » alors que le lien
+  // avait échoué, et la connexion suivante refusait le compte.
+  const erreur = callbackUrl.searchParams.get('error_code')
+    || callbackUrl.searchParams.get('error_description')
+    || hashParams.get('error_code')
+    || hashParams.get('error_description')
+    || hashParams.get('error')
+    || '';
+  const code = callbackUrl.searchParams.get('code') || '';
+  // Flux implicite : Supabase place les jetons dans le fragment. Le SDK les
+  // lit de son côté, mais seulement s'il a fini son initialisation avant
+  // qu'on nettoie l'URL ; on les consomme donc explicitement (lien ouvert
+  // sur un autre appareil, onglet restauré, SDK plus lent que la page).
+  const accessToken = hashParams.get('access_token') || '';
+  const refreshToken = hashParams.get('refresh_token') || '';
+  // Lien « token_hash » (modèle d'email personnalisé) : vérifiable sans
+  // redirection Supabase, donc utilisable depuis n'importe quel appareil.
+  const tokenHash = callbackUrl.searchParams.get('token_hash') || hashParams.get('token_hash') || '';
+  const otpType = callbackUrl.searchParams.get('type') || hashParams.get('type') || 'signup';
+  if (!marqueur && !erreur && !code && !accessToken && !tokenHash) return false;
 
   callbackUrl.searchParams.delete('auth');
+  callbackUrl.searchParams.delete('code');
+  callbackUrl.searchParams.delete('token_hash');
+  callbackUrl.searchParams.delete('type');
+  callbackUrl.searchParams.delete('error');
+  callbackUrl.searchParams.delete('error_code');
+  callbackUrl.searchParams.delete('error_description');
+  // Les jetons et les codes d'erreur ne doivent jamais rester dans la barre
+  // d'adresse (historique, copier-coller, capture d'écran).
+  const hashTechnique = ['access_token', 'refresh_token', 'error', 'error_code', 'error_description', 'token_hash', 'type']
+    .some(cle => hashParams.has(cle));
+  const hashPropre = hashTechnique ? '' : callbackUrl.hash;
   window.history.replaceState({}, document.title,
-    `${callbackUrl.pathname}${callbackUrl.search}${callbackUrl.hash}`);
+    `${callbackUrl.pathname}${callbackUrl.search}${hashPropre}`);
+
+  const boutonRenvoi = document.getElementById('btnResendConfirmation');
+  const messageRenvoi = 'Saisis ton adresse email puis clique sur « Renvoyer le lien de confirmation ».';
+
+  const echecLien = (codeAutreAppareil = false) => {
+    go('auth');
+    switchAuthTab('login');
+    setAuthMessage(codeAutreAppareil
+      ? 'Ce lien ne peut être validé que dans le navigateur où le compte a été créé. Si ton adresse est déjà confirmée, connecte-toi simplement.'
+      : `Le lien de confirmation n’a pas pu être validé. ${messageRenvoi}`);
+    if (boutonRenvoi) boutonRenvoi.hidden = false;
+    return true;
+  };
+
+  if (erreur) {
+    go('auth');
+    switchAuthTab('login');
+    setAuthMessage(/expired|expiré|otp_expired/i.test(String(erreur))
+      ? `Ce lien de confirmation a expiré ou a déjà été utilisé. ${messageRenvoi}`
+      : `Le lien de confirmation est invalide. ${messageRenvoi}`);
+    if (boutonRenvoi) boutonRenvoi.hidden = false;
+    return true;
+  }
+
+  // 1. Lien vérifié côté site (?token_hash=…&type=…).
+  if (tokenHash && supabaseClient && !state.user) {
+    const { error } = await supabaseClient.auth.verifyOtp({ token_hash: tokenHash, type: otpType });
+    if (error) return echecLien();
+    await checkSession();
+  }
+
+  // 2. Jetons du flux implicite (#access_token=…&refresh_token=…).
+  if (accessToken && supabaseClient && !state.user) {
+    const { error } = await supabaseClient.auth.setSession({
+      access_token: accessToken,
+      refresh_token: refreshToken
+    });
+    if (error) return echecLien();
+    await checkSession();
+  }
+
+  // 3. Lien au format PKCE (?code=…) : il faut échanger le code contre une session.
+  if (code && supabaseClient && !state.user) {
+    const { error } = await supabaseClient.auth.exchangeCodeForSession(code);
+    if (error) {
+      // Un code PKCE ouvert sur un autre appareil échoue alors que le compte
+      // peut être confirmé : on l'explique au lieu de rester muet.
+      return echecLien(true);
+    }
+    await checkSession();
+  }
 
   if (state.user && state.user.role !== 'admin') {
     authPendingConfirmationEmail = '';
-    await go('dashboard');
+    window.location.href = '/espace-client/tableau-de-bord';
   } else {
     go('auth');
     switchAuthTab('login');
-    setAuthMessage('Adresse confirmée ! Tu peux maintenant te connecter.', 'success');
+    setAuthMessage('Adresse confirmée ! Tu peux maintenant te connecter. 🎉', 'success');
   }
   return true;
 }
@@ -10663,138 +10747,96 @@ function generateAutoContent(subjectName, niveau) {
 }
 
 // ============================================================================
-// LECTEUR VIDÉO INTERACTIF Revisy ("Comment ça marche ?")
+// LE FILM REVISY — « Pourquoi Revisy existe »
+// Séquence émotion en lecture automatique : aucun quiz, aucun saut de scène.
 // ============================================================================
-let interactiveVideoState = {
-  currentScene: 1,
-  totalScenes: 6,
-  isPlaying: false,
+const revisyFilm = {
+  total: 6,
+  duration: 9500,   // durée d'une scène, en millisecondes
+  scene: 1,
   timer: null,
-  sceneDurationSec: 12, // 12 secondes par scène en lecture auto
-  elapsedInScene: 0
+  startedAt: 0
 };
 
-function openInteractiveVideoModal() {
-  const modal = document.getElementById('modalInteractiveVideo');
+function openRevisyFilm() {
+  const modal = document.getElementById('modalRevisyFilm');
   if (!modal) return;
   modal.style.display = 'flex';
   document.body.style.overflow = 'hidden';
-  setInteractiveVideoScene(1);
-  startInteractiveVideoPlayback();
+  document.addEventListener('keydown', revisyFilmEchap);
+  replayRevisyFilm();
 }
 
-function closeInteractiveVideoModal() {
-  const modal = document.getElementById('modalInteractiveVideo');
-  if (!modal) return;
-  pauseInteractiveVideoPlayback();
-  modal.style.display = 'none';
+function closeRevisyFilm() {
+  const modal = document.getElementById('modalRevisyFilm');
+  if (modal) modal.style.display = 'none';
   document.body.style.overflow = '';
+  document.removeEventListener('keydown', revisyFilmEchap);
+  stopRevisyFilm();
 }
 
-function setInteractiveVideoScene(sceneNumber) {
-  if (sceneNumber < 1 || sceneNumber > interactiveVideoState.totalScenes) return;
-  interactiveVideoState.currentScene = sceneNumber;
-  interactiveVideoState.elapsedInScene = 0;
-
-  // Masquer toutes les scènes, afficher l'active
-  for (let i = 1; i <= interactiveVideoState.totalScenes; i++) {
-    const sceneElem = document.getElementById(`videoScene${i}`);
-    const dotElem = document.getElementById(`videoSceneDot${i}`);
-    if (sceneElem) sceneElem.classList.toggle('active', i === sceneNumber);
-    if (dotElem) dotElem.classList.toggle('active', i === sceneNumber);
-  }
-
-  // Mettre à jour le titre et le compteur
-  const titleElem = document.getElementById('videoSceneTitle');
-  const counterElem = document.getElementById('videoSceneCounter');
-  if (counterElem) counterElem.textContent = `Étape ${sceneNumber} / ${interactiveVideoState.totalScenes}`;
-
-  const titles = [
-    "1. Choisis ton examen et ta série (Brevet ou BAC A, B, C, D, G)",
-    "2. 3 chapitres 100% gratuits par matière pour tester immédiatement",
-    "3. Fiches de cours synthétiques & exemples résolus officiels",
-    "4. 50 exercices d'entraînement interactifs (QCM et Vrai/Faux)",
-    `5. Déblocage à l'unité (${prixTexte(100)} 3ème / ${prixTexte(150)} BAC) ou Pass Mensuel Illimité (${prixTexte(SUBSCRIPTION_PLANS.brevet.price)} 3ème / ${prixTexte(SUBSCRIPTION_PLANS.bac.price)} BAC)`,
-    "6. Tuteur IA intelligent disponible 24h/24 pour répondre à tes doutes"
-  ];
-  if (titleElem) titleElem.textContent = titles[sceneNumber - 1] || "Guide Revisy";
-
-  updateInteractiveVideoProgressBar();
+function revisyFilmEchap(e) {
+  if (e.key === 'Escape') closeRevisyFilm();
 }
 
-function updateInteractiveVideoProgressBar() {
-  const bar = document.getElementById('videoProgressBar');
-  if (!bar) return;
-  const progressPercent = ((interactiveVideoState.currentScene - 1) / interactiveVideoState.totalScenes) * 100;
-  bar.style.width = `${progressPercent}%`;
-}
-
-function startInteractiveVideoPlayback() {
-  interactiveVideoState.isPlaying = true;
-  const playBtn = document.getElementById('videoPlayPauseBtn');
-  if (playBtn) playBtn.innerHTML = '⏸ Pause';
-
-  if (interactiveVideoState.timer) clearInterval(interactiveVideoState.timer);
-  interactiveVideoState.timer = setInterval(() => {
-    interactiveVideoState.elapsedInScene++;
-    const progressPercent = ((interactiveVideoState.currentScene - 1 + (interactiveVideoState.elapsedInScene / interactiveVideoState.sceneDurationSec)) / interactiveVideoState.totalScenes) * 100;
-    const bar = document.getElementById('videoProgressBar');
-    if (bar) bar.style.width = `${Math.min(100, progressPercent)}%`;
-
-    if (interactiveVideoState.elapsedInScene >= interactiveVideoState.sceneDurationSec) {
-      if (interactiveVideoState.currentScene < interactiveVideoState.totalScenes) {
-        setInteractiveVideoScene(interactiveVideoState.currentScene + 1);
-      } else {
-        pauseInteractiveVideoPlayback();
-      }
-    }
-  }, 1000);
-}
-
-function pauseInteractiveVideoPlayback() {
-  interactiveVideoState.isPlaying = false;
-  const playBtn = document.getElementById('videoPlayPauseBtn');
-  if (playBtn) playBtn.innerHTML = '▶ Lecture';
-  if (interactiveVideoState.timer) {
-    clearInterval(interactiveVideoState.timer);
-    interactiveVideoState.timer = null;
+function stopRevisyFilm() {
+  if (revisyFilm.timer) {
+    clearInterval(revisyFilm.timer);
+    revisyFilm.timer = null;
   }
 }
 
-function toggleInteractiveVideoPlay() {
-  if (interactiveVideoState.isPlaying) {
-    pauseInteractiveVideoPlayback();
-  } else {
-    if (interactiveVideoState.currentScene >= interactiveVideoState.totalScenes && interactiveVideoState.elapsedInScene >= interactiveVideoState.sceneDurationSec) {
-      setInteractiveVideoScene(1);
-    }
-    startInteractiveVideoPlayback();
-  }
+function replayRevisyFilm() {
+  stopRevisyFilm();
+  const replayBtn = document.getElementById('filmReplayBtn');
+  const skipBtn = document.getElementById('filmSkipBtn');
+  if (replayBtn) replayBtn.style.display = 'none';
+  if (skipBtn) skipBtn.style.display = '';
+  showRevisyFilmScene(1);
+  revisyFilm.startedAt = Date.now();
+  revisyFilm.timer = setInterval(tickRevisyFilm, 120);
 }
 
-function prevInteractiveVideoScene() {
-  if (interactiveVideoState.currentScene > 1) {
-    setInteractiveVideoScene(interactiveVideoState.currentScene - 1);
-  }
+function tickRevisyFilm() {
+  const ecoule = Date.now() - revisyFilm.startedAt;
+  const totalMs = revisyFilm.duration * revisyFilm.total;
+  const progression = Math.min(1, ecoule / totalMs);
+  const barre = document.getElementById('filmProgressBar');
+  if (barre) barre.style.width = `${progression * 100}%`;
+
+  const scene = Math.min(revisyFilm.total, Math.floor(ecoule / revisyFilm.duration) + 1);
+  if (scene !== revisyFilm.scene) showRevisyFilmScene(scene);
+
+  if (progression >= 1) finRevisyFilm();
 }
 
-function nextInteractiveVideoScene() {
-  if (interactiveVideoState.currentScene < interactiveVideoState.totalScenes) {
-    setInteractiveVideoScene(interactiveVideoState.currentScene + 1);
+function showRevisyFilmScene(numero) {
+  const n = Math.max(1, Math.min(revisyFilm.total, Number(numero) || 1));
+  revisyFilm.scene = n;
+  for (let i = 1; i <= revisyFilm.total; i++) {
+    const scene = document.getElementById(`filmScene${i}`);
+    if (scene) scene.classList.toggle('is-active', i === n);
   }
+  const compteur = document.getElementById('filmSceneCounter');
+  if (compteur) compteur.textContent = `${n} / ${revisyFilm.total}`;
+  const barre = document.getElementById('filmProgressBar');
+  if (barre) barre.style.width = `${((n - 1) / revisyFilm.total) * 100}%`;
 }
 
-function testInteractiveVideoQuiz(choice, isCorrect) {
-  const feedback = document.getElementById('videoQuizFeedback');
-  if (!feedback) return;
-  feedback.style.display = 'block';
-  if (isCorrect) {
-    feedback.className = 'quiz-feedback success';
-    feedback.innerHTML = '🎉 <strong>Bravo ! Exact !</strong> La vitesse de propagation est v = λ × f. Tu vois comme c\'est simple et motivant de s\'entraîner avec Revisy ?';
-  } else {
-    feedback.className = 'quiz-feedback error';
-    feedback.innerHTML = '❌ <strong>Pas tout à fait !</strong> La formule officielle est v = λ × f. Pas de panique : chaque question a une explication détaillée dans Revisy !';
-  }
+function skipRevisyFilm() {
+  stopRevisyFilm();
+  showRevisyFilmScene(revisyFilm.total);
+  const barre = document.getElementById('filmProgressBar');
+  if (barre) barre.style.width = '100%';
+  finRevisyFilm();
+}
+
+function finRevisyFilm() {
+  stopRevisyFilm();
+  const replayBtn = document.getElementById('filmReplayBtn');
+  const skipBtn = document.getElementById('filmSkipBtn');
+  if (skipBtn) skipBtn.style.display = 'none';
+  if (replayBtn) replayBtn.style.display = '';
 }
 
 // ═══════════════════════════════════════════════════════════════════

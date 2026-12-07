@@ -1,0 +1,109 @@
+{
+  "pays": "TG",
+  "nom": "Togo",
+  "source_officielle": "Ministère des Enseignements Primaire, Secondaire, Technique et de l'Artisanat (Togo)",
+  "url_source": "https://www.republiquetogolaise.tg/education/1209-7249-maties-coefficients-chapitres-anglais-des-reformes-annonces-dans-l-enseignement-secondaire",
+  "annee_programme": "2022+",
+  "verifie": false,
+  "notes": "Réforme 2022: allègement programmes, APC, philosophie en toutes séries seconde, SVT en séries littéraires, anglais renforcé. Programmes détaillés à extraire des documents officiels MEPSA/PAREC.",
+  "niveaux": {
+    "brevet": {
+      "matieres": {
+        "Mathématiques": {
+          "sequences": []
+        },
+        "Physique-Chimie-Technologie": {
+          "sequences": []
+        },
+        "SVT": {
+          "sequences": []
+        },
+        "Français": {
+          "sequences": []
+        },
+        "Histoire-Géographie": {
+          "sequences": []
+        },
+        "Anglais": {
+          "sequences": []
+        }
+      }
+    },
+    "bac": {
+      "series": {
+        "A4": {
+          "matieres": {
+            "Mathématiques": {
+              "sequences": []
+            },
+            "Philosophie": {
+              "sequences": []
+            },
+            "Français": {
+              "sequences": []
+            },
+            "Histoire-Géographie": {
+              "sequences": []
+            },
+            "Anglais": {
+              "sequences": []
+            },
+            "SVT": {
+              "sequences": []
+            }
+          }
+        },
+        "C": {
+          "matieres": {
+            "Mathématiques": {
+              "sequences": []
+            },
+            "Physique-Chimie": {
+              "sequences": []
+            },
+            "SVT": {
+              "sequences": []
+            },
+            "Français": {
+              "sequences": []
+            },
+            "Philosophie": {
+              "sequences": []
+            },
+            "Histoire-Géographie": {
+              "sequences": []
+            },
+            "Anglais": {
+              "sequences": []
+            }
+          }
+        },
+        "D": {
+          "matieres": {
+            "Mathématiques": {
+              "sequences": []
+            },
+            "Physique-Chimie": {
+              "sequences": []
+            },
+            "SVT": {
+              "sequences": []
+            },
+            "Français": {
+              "sequences": []
+            },
+            "Philosophie": {
+              "sequences": []
+            },
+            "Histoire-Géographie": {
+              "sequences": []
+            },
+            "Anglais": {
+              "sequences": []
+            }
+          }
+        }
+      }
+    }
+  }
+}

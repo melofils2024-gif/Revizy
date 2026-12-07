@@ -1,0 +1,17 @@
+{
+  "pays": "ZA",
+  "nom": "Afrique du Sud",
+  "source_officielle": "DBE South Africa - CAPS curriculum",
+  "url_source": "https://www.education.gov.za/Curriculum/CurriculumAssessmentPolicyStatements(CAPS).aspx",
+  "annee_programme": "CAPS",
+  "verifie": false,
+  "niveaux": {
+    "brevet": {
+      "matieres": {}
+    },
+    "bac": {
+      "series": {}
+    }
+  },
+  "notes": "CAPS par matière/niveau disponible. Mapper GET/FET vers niveaux Revisy."
+}

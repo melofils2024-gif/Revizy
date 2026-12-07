@@ -3774,6 +3774,114 @@ function cheminAssetPublic(publicPath) {
   return null;
 }
 
+// ── Visites anonymes : qui vient sur le site, même sans compte ─────
+//
+// Un visiteur non inscrit n'a pas d'identifiant : on lui pose un cookie
+// aléatoire (aucune donnée personnelle), et on n'enregistre qu'une ligne
+// par page et par demi-heure. L'adresse IP et l'identifiant visiteur sont
+// hachés (SHA-256 + sel) : la table ne contient jamais d'IP en clair.
+// Rien n'est collecté si le navigateur demande à ne pas être suivi (DNT/GPC).
+const VISITES_TABLE = '/rest/v1/site_visits';
+const VISITES_COOKIE = 'revisy_vid';
+const VISITE_DEDUPE_MS = 30 * 60 * 1000;
+const visiteDedupe = new Map();
+
+function normaliserCheminVisite(chemin) {
+  let p = String(chemin || '/').split('?')[0].split('#')[0];
+  if (p === '/index.html') p = '/';
+  p = p.replace(/\/{2,}/g, '/');
+  if (p.length > 1) p = p.replace(/\/+$/, '');
+  return p.slice(0, 200);
+}
+
+function lireCookieVisiteur(req) {
+  const brut = String(req.headers.cookie || '');
+  const m = brut.match(/(?:^|;\s*)revisy_vid=([a-f0-9]{32})/i);
+  return m ? m[1].toLowerCase() : '';
+}
+
+function estRequeteRobot(userAgent) {
+  return /bot|crawler|spider|slurp|bingpreview|facebookexternalhit|whatsapp|telegram|discord|python-requests|python-urllib|curl\/|wget|headless|phantom|puppeteer|playwright|selenium|uptime|pingdom|monitor|preview/i
+    .test(String(userAgent || ''));
+}
+
+function appareilDepuisUA(userAgent) {
+  const ua = String(userAgent || '');
+  if (/ipad|tablet|playbook|silk|kindle/i.test(ua)) return 'tablette';
+  if (/mobi|iphone|ipod|android.*mobile|windows phone|opera mini/i.test(ua)) return 'mobile';
+  return 'ordinateur';
+}
+
+function navigateurDepuisUA(userAgent) {
+  const ua = String(userAgent || '');
+  if (/edg\//i.test(ua)) return 'Edge';
+  if (/opr\/|opera/i.test(ua)) return 'Opera';
+  if (/firefox\/|fxios/i.test(ua)) return 'Firefox';
+  if (/chrome\/|crios/i.test(ua)) return 'Chrome';
+  if (/safari\//i.test(ua)) return 'Safari';
+  return 'Autre';
+}
+
+function origineReferente(req) {
+  const ref = String(req.headers.referer || '').trim();
+  if (!ref) return '';
+  try {
+    const u = new URL(ref);
+    const hote = String(req.headers.host || '').toLowerCase();
+    if (u.host.toLowerCase() === hote) return ''; // navigation interne au site
+    return String(u.hostname || '').slice(0, 120);
+  } catch (_) { return ''; }
+}
+
+function empreinteVisite(valeur) {
+  const sel = process.env.VISITS_HASH_SALT || SUPABASE_SERVICE_KEY || 'revisy-visites';
+  return crypto.createHash('sha256').update(String(valeur || '') + '|' + sel).digest('hex').slice(0, 32);
+}
+
+/**
+ * Enregistre une visite de page (HTML) — jamais pour l'administration, les
+ * assets ou l'API. L'écriture part en tâche de fond : la page n'attend pas.
+ */
+function enregistrerVisite(req, chemin, entetes) {
+  try {
+    const cheminPropre = normaliserCheminVisite(chemin);
+    if (!cheminPropre || cheminPropre.startsWith('/administration') || cheminPropre.startsWith('/admin') || cheminPropre.startsWith('/v1/')) return;
+    if (String(req.headers.dnt || '') === '1' || String(req.headers['sec-gpc'] || '') === '1') return;
+    const ua = String(req.headers['user-agent'] || '');
+    if (!ua || estRequeteRobot(ua)) return;
+
+    let visiteur = lireCookieVisiteur(req);
+    if (!visiteur) {
+      visiteur = crypto.randomBytes(16).toString('hex');
+      const proto = String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim().toLowerCase();
+      const securise = proto === 'https' || Boolean(req.socket && req.socket.encrypted);
+      entetes['Set-Cookie'] = `${VISITES_COOKIE}=${visiteur}; Path=/; Max-Age=31536000; HttpOnly; SameSite=Lax${securise ? '; Secure' : ''}`;
+    }
+
+    const ip = getClientIp(req);
+    const cle = `${visiteur}|${cheminPropre}`;
+    const maintenant = Date.now();
+    const dernier = visiteDedupe.get(cle);
+    if (dernier && maintenant - dernier < VISITE_DEDUPE_MS) return;
+    visiteDedupe.set(cle, maintenant);
+    if (visiteDedupe.size > 4000) {
+      for (const [k, t] of visiteDedupe) { if (maintenant - t > VISITE_DEDUPE_MS) visiteDedupe.delete(k); }
+    }
+
+    const ligne = {
+      visitor_hash: empreinteVisite(visiteur),
+      ip_hash: ip ? empreinteVisite(ip) : null,
+      path: cheminPropre,
+      referrer: origineReferente(req) || null,
+      device: appareilDepuisUA(ua),
+      browser: navigateurDepuisUA(ua),
+      country: String(req.headers['cf-ipcountry'] || req.headers['x-vercel-ip-country'] || '').trim().slice(0, 2) || null,
+      connecte: Boolean(req.headers.authorization)
+    };
+    Promise.resolve(payments.supabaseRestWrite(VISITES_TABLE, 'POST', ligne)).catch(() => {});
+  } catch (_) {}
+}
+
 function serveStatic(req, res) {
   let rawPath;
   try {
@@ -3897,6 +4005,9 @@ function serveStatic(req, res) {
       res.end();
       return;
     }
+
+    // Une vraie consultation de page (pas une revalidation 304) = une visite.
+    if (isHtml) enregistrerVisite(req, publicPath, entetes);
 
     sendData(data);
   });
@@ -6987,6 +7098,115 @@ async function handleAdminChapitres(req, res) {
   }
 }
 
+// ── Administration : les visites du site (même sans inscription) ────
+async function handleAdminVisites(req, res) {
+  try {
+    const entitlements = await exigerAdmin(req, res);
+    if (!entitlements) return;
+
+    const lignes = await payments.supabaseRestGet(
+      '/rest/v1/site_visits?select=visitor_hash,path,referrer,device,browser,country,connecte,created_at&order=created_at.desc&limit=5000'
+    );
+    if (lignes === null) {
+      sendJson(res, 200, {
+        success: true,
+        disponible: false,
+        message: 'La collecte des visites n’est pas encore active : appliquez la migration MIGRATION_22_site_visits.sql dans Supabase, puis rechargez cette page.'
+      });
+      return;
+    }
+
+    const arr = Array.isArray(lignes) ? lignes : [];
+    const cleJour = (valeur) => {
+      const d = valeur ? new Date(valeur) : null;
+      if (!d || isNaN(d.getTime())) return '';
+      return d.toISOString().slice(0, 10);
+    };
+    const aujourdHui = cleJour(new Date().toISOString());
+    const hier = cleJour(new Date(Date.now() - 86400000).toISOString());
+
+    const uniques = new Set();
+    const uniquesJour = new Set();
+    const uniquesHier = new Set();
+    const pages = new Map();
+    const sources = new Map();
+    const appareils = new Map();
+    const navigateurs = new Map();
+    const jours = new Map();
+    for (let i = 13; i >= 0; i--) {
+      const date = cleJour(new Date(Date.now() - i * 86400000).toISOString());
+      jours.set(date, { date, visites: 0, uniques: new Set() });
+    }
+
+    let visitesAujourdHui = 0;
+    let visitesHier = 0;
+    let connectes = 0;
+
+    const compter = (map, cle) => {
+      const k = String(cle || '').slice(0, 160);
+      map.set(k, (map.get(k) || 0) + 1);
+    };
+
+    arr.forEach(v => {
+      const date = cleJour(v && v.created_at);
+      const visiteur = String((v && v.visitor_hash) || '');
+      if (visiteur) uniques.add(visiteur);
+      if (date === aujourdHui) {
+        visitesAujourdHui++;
+        if (visiteur) uniquesJour.add(visiteur);
+      }
+      if (date === hier) {
+        visitesHier++;
+        if (visiteur) uniquesHier.add(visiteur);
+      }
+      if (v && v.connecte) connectes++;
+      compter(pages, (v && v.path) || '/');
+      compter(sources, (v && v.referrer) || 'Accès direct');
+      compter(appareils, (v && v.device) || 'ordinateur');
+      compter(navigateurs, (v && v.browser) || 'Autre');
+      const j = jours.get(date);
+      if (j) {
+        j.visites++;
+        if (visiteur) j.uniques.add(visiteur);
+      }
+    });
+
+    const classer = (map) => Array.from(map.entries())
+      .sort((a, b) => b[1] - a[1])
+      .map(([nom, visites]) => ({ nom, visites }));
+
+    sendJson(res, 200, {
+      success: true,
+      disponible: true,
+      fenetre: arr.length,
+      total: arr.length,
+      visiteursUniques: uniques.size,
+      aujourdHui: visitesAujourdHui,
+      hier: visitesHier,
+      uniquesAujourdHui: uniquesJour.size,
+      uniquesHier: uniquesHier.size,
+      connectes,
+      anonymes: Math.max(0, arr.length - connectes),
+      jours: Array.from(jours.values()).map(j => ({ date: j.date, visites: j.visites, uniques: j.uniques.size })),
+      pages: classer(pages).slice(0, 12).map(p => ({ path: p.nom, visites: p.visites })),
+      sources: classer(sources).slice(0, 10).map(s => ({ source: s.nom, visites: s.visites })),
+      appareils: classer(appareils).map(a => ({ nom: a.nom, visites: a.visites })),
+      navigateurs: classer(navigateurs).slice(0, 6).map(n => ({ nom: n.nom, visites: n.visites })),
+      recentes: arr.slice(0, 60).map(v => ({
+        date: (v && v.created_at) || null,
+        path: (v && v.path) || '/',
+        device: (v && v.device) || 'ordinateur',
+        browser: (v && v.browser) || 'Autre',
+        referrer: (v && v.referrer) || '',
+        connecte: Boolean(v && v.connecte)
+      }))
+    });
+  } catch (error) {
+    console.error('handleAdminVisites error:', error);
+    sendJson(res, 500, { success: false, error: 'Erreur interne du serveur' });
+  }
+}
+
 async function handleAdminDashboard(req, res) {
   try {
     const entitlements = await exigerAdmin(req, res);
@@ -7339,6 +7559,9 @@ async function route(req, res) {
   }
   if (req.method === 'GET' && requestPath === '/v1/admin/chapitres') {
     return handleAdminChapitres(req, res);
+  }
+  if (req.method === 'GET' && requestPath === '/v1/admin/visites') {
+    return handleAdminVisites(req, res);
   }
 
   if (requestPath === '/v1/admin/epreuves') {

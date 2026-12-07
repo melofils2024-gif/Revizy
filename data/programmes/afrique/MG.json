@@ -1,0 +1,17 @@
+{
+  "pays": "MG",
+  "nom": "Madagascar",
+  "source_officielle": "Ministère de l'Éducation nationale (Madagascar)",
+  "url_source": "https://www.education.gov.mg/repartition-annuelle-du-programme-scolaire/",
+  "annee_programme": "",
+  "verifie": false,
+  "niveaux": {
+    "brevet": {
+      "matieres": {}
+    },
+    "bac": {
+      "series": {}
+    }
+  },
+  "notes": "Répartitions/programmes lycée disponibles. Extraire par série (A,C,D,L,OSE,S)."
+}

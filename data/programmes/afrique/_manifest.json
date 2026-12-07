@@ -1,0 +1,324 @@
+{
+  "zone": "afrique",
+  "total": 53,
+  "countries": [
+    {
+      "code": "BJ",
+      "nom": "Bénin",
+      "devise": "FCFA",
+      "codeDevise": "XOF"
+    },
+    {
+      "code": "SN",
+      "nom": "Sénégal",
+      "devise": "FCFA",
+      "codeDevise": "XOF"
+    },
+    {
+      "code": "CI",
+      "nom": "Côte d'Ivoire",
+      "devise": "FCFA",
+      "codeDevise": "XOF"
+    },
+    {
+      "code": "BF",
+      "nom": "Burkina Faso",
+      "devise": "FCFA",
+      "codeDevise": "XOF"
+    },
+    {
+      "code": "ML",
+      "nom": "Mali",
+      "devise": "FCFA",
+      "codeDevise": "XOF"
+    },
+    {
+      "code": "NE",
+      "nom": "Niger",
+      "devise": "FCFA",
+      "codeDevise": "XOF"
+    },
+    {
+      "code": "TG",
+      "nom": "Togo",
+      "devise": "FCFA",
+      "codeDevise": "XOF"
+    },
+    {
+      "code": "GN",
+      "nom": "Guinée",
+      "devise": "GNF",
+      "codeDevise": "GNF"
+    },
+    {
+      "code": "GW",
+      "nom": "Guinée-Bissau",
+      "devise": "FCFA",
+      "codeDevise": "XOF"
+    },
+    {
+      "code": "GM",
+      "nom": "Gambie",
+      "devise": "GMD",
+      "codeDevise": "GMD"
+    },
+    {
+      "code": "LR",
+      "nom": "Libéria",
+      "devise": "LR$",
+      "codeDevise": "LRD"
+    },
+    {
+      "code": "SL",
+      "nom": "Sierra Leone",
+      "devise": "SLE",
+      "codeDevise": "SLE"
+    },
+    {
+      "code": "NG",
+      "nom": "Nigéria",
+      "devise": "₦",
+      "codeDevise": "NGN"
+    },
+    {
+      "code": "GH",
+      "nom": "Ghana",
+      "devise": "GHS",
+      "codeDevise": "GHS"
+    },
+    {
+      "code": "CV",
+      "nom": "Cap-Vert",
+      "devise": "CVE",
+      "codeDevise": "CVE"
+    },
+    {
+      "code": "CM",
+      "nom": "Cameroun",
+      "devise": "FCFA",
+      "codeDevise": "XAF"
+    },
+    {
+      "code": "CF",
+      "nom": "République centrafricaine",
+      "devise": "FCFA",
+      "codeDevise": "XAF"
+    },
+    {
+      "code": "CG",
+      "nom": "Congo",
+      "devise": "FCFA",
+      "codeDevise": "XAF"
+    },
+    {
+      "code": "TD",
+      "nom": "Tchad",
+      "devise": "FCFA",
+      "codeDevise": "XAF"
+    },
+    {
+      "code": "GA",
+      "nom": "Gabon",
+      "devise": "FCFA",
+      "codeDevise": "XAF"
+    },
+    {
+      "code": "GQ",
+      "nom": "Guinée équatoriale",
+      "devise": "FCFA",
+      "codeDevise": "XAF"
+    },
+    {
+      "code": "ST",
+      "nom": "Sao Tomé-et-Principe",
+      "devise": "Db",
+      "codeDevise": "STN"
+    },
+    {
+      "code": "CD",
+      "nom": "RD Congo",
+      "devise": "CDF",
+      "codeDevise": "CDF"
+    },
+    {
+      "code": "AO",
+      "nom": "Angola",
+      "devise": "Kz",
+      "codeDevise": "AOA"
+    },
+    {
+      "code": "ET",
+      "nom": "Éthiopie",
+      "devise": "ETB",
+      "codeDevise": "ETB"
+    },
+    {
+      "code": "KE",
+      "nom": "Kenya",
+      "devise": "KSh",
+      "codeDevise": "KES"
+    },
+    {
+      "code": "TZ",
+      "nom": "Tanzanie",
+      "devise": "TSh",
+      "codeDevise": "TZS"
+    },
+    {
+      "code": "UG",
+      "nom": "Ouganda",
+      "devise": "USh",
+      "codeDevise": "UGX"
+    },
+    {
+      "code": "RW",
+      "nom": "Rwanda",
+      "devise": "FRw",
+      "codeDevise": "RWF"
+    },
+    {
+      "code": "BI",
+      "nom": "Burundi",
+      "devise": "FBu",
+      "codeDevise": "BIF"
+    },
+    {
+      "code": "SO",
+      "nom": "Somalie",
+      "devise": "Sh",
+      "codeDevise": "SOS"
+    },
+    {
+      "code": "DJ",
+      "nom": "Djibouti",
+      "devise": "Fdj",
+      "codeDevise": "DJF"
+    },
+    {
+      "code": "ER",
+      "nom": "Érythrée",
+      "devise": "Nfk",
+      "codeDevise": "ERN"
+    },
+    {
+      "code": "SS",
+      "nom": "Soudan du Sud",
+      "devise": "£",
+      "codeDevise": "SSP"
+    },
+    {
+      "code": "KM",
+      "nom": "Comores",
+      "devise": "CF",
+      "codeDevise": "KMF"
+    },
+    {
+      "code": "MA",
+      "nom": "Maroc",
+      "devise": "DH",
+      "codeDevise": "MAD"
+    },
+    {
+      "code": "DZ",
+      "nom": "Algérie",
+      "devise": "DA",
+      "codeDevise": "DZD"
+    },
+    {
+      "code": "TN",
+      "nom": "Tunisie",
+      "devise": "DT",
+      "codeDevise": "TND"
+    },
+    {
+      "code": "EG",
+      "nom": "Égypte",
+      "devise": "E£",
+      "codeDevise": "EGP"
+    },
+    {
+      "code": "LY",
+      "nom": "Libye",
+      "devise": "LD",
+      "codeDevise": "LYD"
+    },
+    {
+      "code": "SD",
+      "nom": "Soudan",
+      "devise": "ج.س",
+      "codeDevise": "SDG"
+    },
+    {
+      "code": "ZA",
+      "nom": "Afrique du Sud",
+      "devise": "R",
+      "codeDevise": "ZAR"
+    },
+    {
+      "code": "NA",
+      "nom": "Namibie",
+      "devise": "N$",
+      "codeDevise": "NAD"
+    },
+    {
+      "code": "BW",
+      "nom": "Botswana",
+      "devise": "P",
+      "codeDevise": "BWP"
+    },
+    {
+      "code": "ZW",
+      "nom": "Zimbabwe",
+      "devise": "US$",
+      "codeDevise": "ZWL"
+    },
+    {
+      "code": "MZ",
+      "nom": "Mozambique",
+      "devise": "MT",
+      "codeDevise": "MZN"
+    },
+    {
+      "code": "MW",
+      "nom": "Malawi",
+      "devise": "MK",
+      "codeDevise": "MWK"
+    },
+    {
+      "code": "ZM",
+      "nom": "Zambie",
+      "devise": "ZK",
+      "codeDevise": "ZMW"
+    },
+    {
+      "code": "MG",
+      "nom": "Madagascar",
+      "devise": "Ar",
+      "codeDevise": "MGA"
+    },
+    {
+      "code": "MU",
+      "nom": "Maurice",
+      "devise": "Rs",
+      "codeDevise": "MUR"
+    },
+    {
+      "code": "SC",
+      "nom": "Seychelles",
+      "devise": "SR",
+      "codeDevise": "SCR"
+    },
+    {
+      "code": "LS",
+      "nom": "Lesotho",
+      "devise": "L",
+      "codeDevise": "LSL"
+    },
+    {
+      "code": "SZ",
+      "nom": "Eswatini",
+      "devise": "E",
+      "codeDevise": "SZL"
+    }
+  ]
+}

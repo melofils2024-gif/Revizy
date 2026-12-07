@@ -1,0 +1,100 @@
+{
+  "pays": "GA",
+  "nom": "Gabon",
+  "source_officielle": "Ministère de l'Éducation nationale du Gabon (à confirmer)",
+  "url_source": "",
+  "annee_programme": "",
+  "verifie": false,
+  "notes": "Structure à confirmer avec sources officielles gabonaises (BEPC/BAC, séries).",
+  "niveaux": {
+    "brevet": {
+      "matieres": {
+        "Mathématiques": {
+          "sequences": []
+        },
+        "Physique-Chimie": {
+          "sequences": []
+        },
+        "SVT": {
+          "sequences": []
+        },
+        "Français": {
+          "sequences": []
+        },
+        "Histoire-Géographie": {
+          "sequences": []
+        },
+        "Anglais": {
+          "sequences": []
+        }
+      }
+    },
+    "bac": {
+      "series": {
+        "A1": {
+          "matieres": {
+            "Mathématiques": {
+              "sequences": []
+            },
+            "Philosophie": {
+              "sequences": []
+            },
+            "Français": {
+              "sequences": []
+            },
+            "Histoire-Géographie": {
+              "sequences": []
+            },
+            "Anglais": {
+              "sequences": []
+            }
+          }
+        },
+        "C": {
+          "matieres": {
+            "Mathématiques": {
+              "sequences": []
+            },
+            "Physique-Chimie": {
+              "sequences": []
+            },
+            "SVT": {
+              "sequences": []
+            },
+            "Français": {
+              "sequences": []
+            },
+            "Philosophie": {
+              "sequences": []
+            },
+            "Anglais": {
+              "sequences": []
+            }
+          }
+        },
+        "D": {
+          "matieres": {
+            "Mathématiques": {
+              "sequences": []
+            },
+            "Physique-Chimie": {
+              "sequences": []
+            },
+            "SVT": {
+              "sequences": []
+            },
+            "Français": {
+              "sequences": []
+            },
+            "Philosophie": {
+              "sequences": []
+            },
+            "Anglais": {
+              "sequences": []
+            }
+          }
+        }
+      }
+    }
+  }
+}

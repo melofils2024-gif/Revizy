@@ -24,10 +24,10 @@
     formSignup.classList.toggle('hidden', m !== 'signup');
     formReset.classList.toggle('hidden', m !== 'reset');
     tabs.forEach(t => t.classList.toggle('active', t.dataset.mode === (m === 'reset' ? 'login' : m)));
-    $('authTitle').textContent = m === 'signup' ? 'Inscription' : (m === 'reset' ? 'Réinitialiser le mot de passe' : 'Connexion');
+    $('authTitle').textContent = m === 'signup' ? 'Bienvenue !' : (m === 'reset' ? 'Réinitialiser le mot de passe' : 'Content de te revoir');
     $('authSubtitle').textContent = m === 'signup'
-      ? 'Créez votre compte en quelques instants.'
-      : (m === 'reset' ? 'Recevez un lien sécurisé par email.' : 'Accédez à votre compte.');
+      ? 'Crée ton compte en quelques instants — c’est gratuit.'
+      : (m === 'reset' ? 'Pas de panique : on t’envoie un lien sécurisé.' : 'Ton espace t’attend 👋');
     clearMsg();
     try {
       const qs = new URLSearchParams(location.search);
@@ -190,7 +190,71 @@
     }
   });
 
+  // Retour d'un lien de confirmation Supabase, sous quatre formes :
+  //  - #access_token=…&refresh_token=…  (flux implicite, le plus courant)
+  //  - ?code=…                          (PKCE, lié au navigateur d'inscription)
+  //  - ?token_hash=…&type=…             (modèle d'email personnalisé)
+  //  - ?error_code=… / #error=…         (lien refusé, déjà utilisé, expiré)
+  function lireRetourConfirmation() {
+    const qs = new URLSearchParams(location.search);
+    const hash = new URLSearchParams(String(location.hash || '').replace(/^#/, ''));
+    return {
+      erreur: qs.get('error_code') || qs.get('error_description') || qs.get('error')
+        || hash.get('error_code') || hash.get('error_description') || hash.get('error') || '',
+      code: qs.get('code') || '',
+      accessToken: hash.get('access_token') || '',
+      refreshToken: hash.get('refresh_token') || '',
+      tokenHash: qs.get('token_hash') || hash.get('token_hash') || '',
+      type: qs.get('type') || hash.get('type') || 'signup'
+    };
+  }
+
+  // Consomme le retour du lien et renvoie la session ouverte (ou null).
+  // Les jetons sont lus AVANT setMode() : celui-ci réécrit l'URL et les
+  // efface, ce qui laissait l'élève devant un formulaire vide, sans message.
+  async function ouvrirSessionDepuisLien(retour) {
+    if (!supabase || !retour) return null;
+    let session = null;
+    try {
+      if (retour.accessToken) {
+        const { data, error } = await supabase.auth.setSession({
+          access_token: retour.accessToken,
+          refresh_token: retour.refreshToken
+        });
+        if (!error) session = data.session;
+        else retour.erreur = retour.erreur || 'invalid_link';
+      } else if (retour.tokenHash) {
+        const { data, error } = await supabase.auth.verifyOtp({
+          token_hash: retour.tokenHash,
+          type: retour.type
+        });
+        if (!error) session = data.session;
+        else retour.erreur = retour.erreur || 'invalid_link';
+      } else if (retour.code) {
+        const { data, error } = await supabase.auth.exchangeCodeForSession(retour.code);
+        if (!error) session = data.session;
+        // Un code PKCE ouvert sur un autre appareil échoue ici alors que le
+        // compte peut être confirmé : on l'explique au lieu de rester muet.
+        else retour.erreur = retour.erreur || 'code_autre_appareil';
+      }
+    } catch (_) {
+      retour.erreur = retour.erreur || 'invalid_link';
+    }
+    if (retour.accessToken || retour.tokenHash || retour.code || retour.erreur) {
+      try {
+        const propre = new URL(location.href);
+        ['code', 'token_hash', 'type', 'error', 'error_code', 'error_description']
+          .forEach(p => propre.searchParams.delete(p));
+        propre.hash = '';
+        history.replaceState(history.state, '', propre.pathname + propre.search);
+      } catch (_) {}
+    }
+    return session;
+  }
+
   async function init() {
+    // À lire avant setMode(), qui réécrit l'URL et perdrait ces paramètres.
+    const retour = lireRetourConfirmation();
     populatePays();
     updateSerieVisibility();
     // mode from path/query
@@ -206,8 +270,21 @@
     } catch (_) {}
 
     if (!supabase) { if (!msg || !msg.classList.contains('show')) showMsg('Configuration d’authentification indisponible.', 'error'); return; }
-    const session = await getSession();
-    if (session) { await redirectAfterAuth(session); }
+    // Le lien de confirmation est consommé en premier : la session ouverte
+    // ici envoie directement l'élève dans son espace, sans repasser par le
+    // formulaire de connexion.
+    let session = await ouvrirSessionDepuisLien(retour);
+    if (!session) session = await getSession();
+    if (session) { await redirectAfterAuth(session); return; }
+    if (retour.erreur) {
+      if (retour.erreur === 'code_autre_appareil') {
+        showMsg('Ce lien ne peut être validé que dans le navigateur où le compte a été créé. Si ton adresse est déjà confirmée, connecte-toi simplement.', 'info');
+      } else {
+        showMsg(/expired|expiré|otp_expired/i.test(String(retour.erreur))
+          ? 'Ce lien de confirmation a expiré ou a déjà été utilisé. Demande un nouveau lien avec « Renvoyer le lien de confirmation ».'
+          : 'Le lien de confirmation est invalide. Demande un nouveau lien avec « Renvoyer le lien de confirmation ».', 'error');
+      }
+    }
   }
 
   document.addEventListener('DOMContentLoaded', init);

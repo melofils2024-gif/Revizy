@@ -1,0 +1,17 @@
+{
+  "pays": "UG",
+  "nom": "Ouganda",
+  "source_officielle": "National Curriculum Development Centre (NCDC) Uganda",
+  "url_source": "https://ncdc.go.ug/book-category/secondary/",
+  "annee_programme": "",
+  "verifie": false,
+  "niveaux": {
+    "brevet": {
+      "matieres": {}
+    },
+    "bac": {
+      "series": {}
+    }
+  },
+  "notes": "Syllabi Lower/Upper Secondary disponibles. Mapper avec prudence."
+}

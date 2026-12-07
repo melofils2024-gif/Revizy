@@ -1,0 +1,93 @@
+{
+  "pays": "NG",
+  "nom": "Nigéria",
+  "source_officielle": "NERDC / WAEC-NECO curriculum (à confirmer)",
+  "url_source": "https://nerdc.gov.ng/",
+  "annee_programme": "",
+  "verifie": false,
+  "notes": "Nigéria: JSS/SSS structure (BECE/WASSCE). Système anglophone; mapper avec prudence vers niveaux/séries Revisy.",
+  "niveaux": {
+    "brevet": {
+      "label": "JSS (BECE)",
+      "matieres": {
+        "Mathematics": {
+          "sequences": []
+        },
+        "Basic Science": {
+          "sequences": []
+        },
+        "English Studies": {
+          "sequences": []
+        },
+        "Social Studies": {
+          "sequences": []
+        },
+        "Civic Education": {
+          "sequences": []
+        }
+      }
+    },
+    "bac": {
+      "label": "SSS (WASSCE)",
+      "series": {
+        "Science": {
+          "matieres": {
+            "Mathematics": {
+              "sequences": []
+            },
+            "Physics": {
+              "sequences": []
+            },
+            "Chemistry": {
+              "sequences": []
+            },
+            "Biology": {
+              "sequences": []
+            },
+            "English Language": {
+              "sequences": []
+            }
+          }
+        },
+        "Arts": {
+          "matieres": {
+            "Literature-in-English": {
+              "sequences": []
+            },
+            "Government": {
+              "sequences": []
+            },
+            "History": {
+              "sequences": []
+            },
+            "Economics": {
+              "sequences": []
+            },
+            "English Language": {
+              "sequences": []
+            }
+          }
+        },
+        "Commercial": {
+          "matieres": {
+            "Mathematics": {
+              "sequences": []
+            },
+            "Economics": {
+              "sequences": []
+            },
+            "Accounting": {
+              "sequences": []
+            },
+            "Commerce": {
+              "sequences": []
+            },
+            "English Language": {
+              "sequences": []
+            }
+          }
+        }
+      }
+    }
+  }
+}

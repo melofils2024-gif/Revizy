@@ -1,0 +1,17 @@
+{
+  "pays": "MW",
+  "nom": "Malawi",
+  "source_officielle": "Ministry of Education (Malawi) - à confirmer",
+  "url_source": "",
+  "annee_programme": "",
+  "verifie": false,
+  "niveaux": {
+    "brevet": {
+      "matieres": {}
+    },
+    "bac": {
+      "series": {}
+    }
+  },
+  "notes": "Curriculum MSCE/JCE à sourcer officiellement."
+}

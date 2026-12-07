@@ -90,6 +90,7 @@
     'apprenants': ['Apprenants', 'Vue globale des apprenants'],
     'progression': ['Progression', 'Synthèse de progression'],
     'statistiques': ['Statistiques', 'Indicateurs agrégés'],
+    'visiteurs': ['Visiteurs', 'Toutes les visites, même sans inscription'],
     'activite': ['Activité', 'Événements et activité récente'],
     'securite': ['Sécurité', 'Contrôles, accès et événements'],
     'parametres': ['Paramètres', 'Configuration et informations'],
@@ -140,7 +141,7 @@
           'Validation propriétaire requise',
           'L’accès admin est bloqué en attente de validation par le propriétaire.',
           `<div class="ds-stack" style="width:100%;max-width:420px;gap:10px;">
-            <div class="alert ${emailSent ? 'alert-warning' : 'alert-danger'}">${emailSent ? 'Un email de confirmation a été envoyé. Accès bloqué tant que non approuvé.' : 'Email de validation non envoyé. Accès bloqué (fail-closed).'}</div>
+            <div class="alert ${emailSent ? 'alert-warning' : 'alert-danger'}">${emailSent ? 'Un email de confirmation a été envoyé. L’accès s’ouvrira après approbation.' : 'L’email de confirmation n’a pas pu être envoyé. Accès suspendu par précaution.'}</div>
             <div class="ds-muted" style="font-size:.9rem;">Confirmations : <strong>${recues}/${requis}</strong><br>Expiration: <strong>${esc(expiresAt)}</strong></div>
             <button class="btn btn-primary" id="approvalRetryBtn">Vérifier l’approbation</button>
             <button class="btn btn-ghost" id="approvalSignOutBtn">Se déconnecter</button>
@@ -236,14 +237,54 @@
         ]
       },
       admins: { admins:[{reference:'admin1@revisy.app', autorise:true, officiel:true, emailVerifie:true},{reference:'admin2@revisy.app', autorise:true, officiel:true, emailVerifie:true}], lectureComplete:true },
-      securite: { evenements:[{type:'connexion_admin', niveau:'info', created_at:'2026-11-20 08:12', message:'Connexion administrateur réussie (MFA validée).'}] },
+      securite: { evenements:[{type:'connexion_admin', niveau:'info', created_at:'2026-11-20 08:12', message:'Connexion administrateur réussie.'}] },
+      visites: {
+        disponible: true,
+        fenetre: 1284,
+        total: 1284,
+        visiteursUniques: 731,
+        aujourdHui: 58,
+        hier: 71,
+        uniquesAujourdHui: 44,
+        uniquesHier: 52,
+        connectes: 212,
+        anonymes: 1072,
+        jours: Array.from({ length: 14 }, (_, i) => {
+          const d = new Date(Date.now() - (13 - i) * 86400000).toISOString().slice(0, 10);
+          const visites = [46,52,61,58,73,66,88,74,69,81,77,64,71,58][i];
+          return { date: d, visites, uniques: Math.round(visites * 0.78) };
+        }),
+        pages: [
+          { path: '/', visites: 612 },
+          { path: '/connexion', visites: 188 },
+          { path: '/espace-client/tableau-de-bord', visites: 96 },
+          { path: '/contact', visites: 74 },
+          { path: '/politique-de-confidentialite', visites: 41 },
+        ],
+        sources: [
+          { source: 'Accès direct', visites: 742 },
+          { source: 'www.google.com', visites: 214 },
+          { source: 'www.facebook.com', visites: 121 },
+          { source: 'wa.me', visites: 87 },
+        ],
+        appareils: [{ nom: 'mobile', visites: 918 }, { nom: 'ordinateur', visites: 322 }, { nom: 'tablette', visites: 44 }],
+        navigateurs: [{ nom: 'Chrome', visites: 902 }, { nom: 'Firefox', visites: 164 }, { nom: 'Safari', visites: 121 }, { nom: 'Edge', visites: 58 }],
+        recentes: Array.from({ length: 12 }, (_, i) => ({
+          date: new Date(Date.now() - i * 7 * 60000).toISOString(),
+          path: i % 3 === 0 ? '/connexion' : '/',
+          device: i % 4 === 0 ? 'ordinateur' : 'mobile',
+          browser: 'Chrome',
+          referrer: i % 2 ? 'www.google.com' : '',
+          connecte: i % 5 === 0
+        }))
+      },
       epreuves: { epreuves:[{id:'e1',titre:'BAC 2024 Maths',matiere:'Mathématiques',niveau:'bac',published:true},{id:'e2',titre:'BEPC 2023 Français',matiere:'Français',niveau:'brevet',published:true}] }
     };
   }
 
   async function loadAllData() {
     if (DEMO) return getDemoData();
-    const [dashboardR, apprenantsR, chapitresR, activiteR, adminsR, securiteR, epreuvesR] = await Promise.all([
+    const [dashboardR, apprenantsR, chapitresR, activiteR, adminsR, securiteR, epreuvesR, visitesR] = await Promise.all([
       withTimeout(api('/admin/dashboard'), 12000, null),
       withTimeout(api('/admin/apprenants'), 15000, null),
       withTimeout(api('/admin/chapitres'), 15000, null),
@@ -251,6 +292,7 @@
       withTimeout(api('/admin/admins'), 10000, null),
       withTimeout(api('/admin/securite'), 10000, null),
       withTimeout(api('/admin/epreuves'), 12000, null),
+      withTimeout(api('/admin/visites'), 12000, null),
     ]);
     const ok = r => r && r.ok && r.data ? r.data : null;
     return {
@@ -261,6 +303,7 @@
       admins: ok(adminsR),
       securite: ok(securiteR),
       epreuves: ok(epreuvesR),
+      visites: ok(visitesR),
     };
   }
 
@@ -305,14 +348,12 @@
         <div class="kv"><span class="k">Déblocages chapitres</span><span class="v">${esc(nd(c.chapitresDebloquesTotal, '0'))}</span></div>
         <div class="kv"><span class="k">Épreuves achetées</span><span class="v">${esc(nd(c.epreuvesAcheteesTotal, '0'))}</span></div>
         <div class="kv"><span class="k">Téléchargements / consultations</span><span class="v">${esc(nd(c.telechargementsTotal, '0'))} / ${esc(nd(c.consultationsTotal, '0'))}</span></div>
-        <div class="kv"><span class="k">Lecture données</span><span class="v">${(data.dashboard && data.dashboard.serviceKey === false) ? badge('Clé service absente', 'badge-warning') : badge('OK', 'badge-success')}</span></div>
       </div>`;
     }
 
     const alertsEl = $('#overviewAlerts');
     if (alertsEl) {
       const alerts = [];
-      if (data.dashboard && data.dashboard.serviceKey === false) alerts.push({ level: 'warning', text: 'SUPABASE_SERVICE_KEY absente : certaines données agrégées (apprenants, déblocages, activités) peuvent être incomplètes.' });
       if (data.apprenants && data.apprenants.progressionGlobale && data.apprenants.progressionGlobale.note) alerts.push({ level: 'info', text: data.apprenants.progressionGlobale.note });
       if (!alerts.length) alerts.push({ level: 'success', text: 'Données de supervision chargées depuis les endpoints disponibles.' });
       alertsEl.innerHTML = alerts.map(a => `<div class="alert alert-${a.level}" style="margin-bottom:8px;">${esc(a.text)}</div>`).join('');
@@ -408,7 +449,6 @@
       ${statCard('Téléchargements épreuves', nd(c.telechargementsTotal, list.reduce((s,a)=>s+(a.telechargements||0),0)), 'Total')}
     </div>`;
 
-    if (d.serviceKey === false) html += `<div class="alert alert-warning" style="margin-bottom:12px;">Lecture incomplète : clé service (SUPABASE_SERVICE_KEY) absente côté serveur. Les listes/détails peuvent être vides.</div>`;
     if (!list.length) {
       html += `<div class="ds-muted">Aucun apprenant inscrit trouvé ou données inaccessibles.</div>`;
       el.innerHTML = html; return;
@@ -566,12 +606,105 @@
     }
     if (postureEl) {
       postureEl.innerHTML = `<div class="kv-list">
-        <div class="kv"><span class="k">Contrôle d’accès admin</span><span class="v"><span class="badge badge-success">Serveur (auth + rôle + MFA)</span></span></div>
-        <div class="kv"><span class="k">Exposition UI admin aux clients</span><span class="v"><span class="badge badge-info">Contenu protégé par API</span></span></div>
-        <div class="kv"><span class="k">Indexation pages admin</span><span class="v"><span class="badge badge-success">noindex / no-store</span></span></div>
-        <div class="kv"><span class="k">Comptes admin</span><span class="v"><span class="badge badge-warning">À valider (max 2 autorisés)</span></span></div>
-        <div class="kv"><span class="k">État global</span><span class="v">Mesuré : protections en place, audit/corrections complémentaires à poursuivre</span></div>
+        <div class="kv"><span class="k">Accès à cet espace</span><span class="v"><span class="badge badge-success">Réservé aux administrateurs autorisés</span></span></div>
+        <div class="kv"><span class="k">Vérification à la connexion</span><span class="v"><span class="badge badge-success">Activée</span></span></div>
+        <div class="kv"><span class="k">Comptes administrateurs</span><span class="v"><span class="badge badge-warning">2 comptes autorisés maximum</span></span></div>
+        <div class="kv"><span class="k">Journal des connexions</span><span class="v"><span class="badge badge-success">Actif</span></span></div>
       </div>`;
+    }
+  }
+
+  function renderVisiteurs(visites) {
+    const statsEl = $('#visitorsStats');
+    const pagesEl = $('#visitorsPages');
+    const sourcesEl = $('#visitorsSources');
+    const daysEl = $('#visitorsDays');
+    const devicesEl = $('#visitorsDevices');
+    const recentEl = $('#visitorsRecent');
+    if (!statsEl) return;
+
+    if (!visites) {
+      statsEl.innerHTML = '<div class="ds-muted">Données de visites indisponibles pour le moment.</div>';
+      [pagesEl, sourcesEl, daysEl, devicesEl, recentEl].forEach(el => { if (el) el.innerHTML = ''; });
+      return;
+    }
+    if (visites.disponible === false) {
+      statsEl.innerHTML = `<div class="alert alert-warning">${esc(visites.message || 'La collecte des visites n’est pas encore activée.')}</div>`;
+      [pagesEl, sourcesEl, daysEl, devicesEl, recentEl].forEach(el => { if (el) el.innerHTML = ''; });
+      return;
+    }
+
+    const total = Number(visites.total) || 0;
+    const uniques = Number(visites.visiteursUniques) || 0;
+    const anonymes = Number(visites.anonymes) || 0;
+    const connectes = Number(visites.connectes) || 0;
+    statsEl.innerHTML = [
+      statCard('Visiteurs uniques', String(uniques), `sur ${total} visite(s) enregistrée(s)`),
+      statCard('Visites aujourd’hui', String(visites.aujourdHui || 0), `${visites.uniquesAujourdHui || 0} visiteur(s) unique(s)`),
+      statCard('Hier', String(visites.hier || 0), `${visites.uniquesHier || 0} visiteur(s) unique(s)`),
+      statCard('Sans compte', String(anonymes), 'Visiteurs non inscrits'),
+      statCard('Connectés', String(connectes), 'Visites avec une session ouverte')
+    ].join('');
+
+    // Pages : le classement le plus utile pour comprendre ce qui attire.
+    if (pagesEl) {
+      const pages = Array.isArray(visites.pages) ? visites.pages : [];
+      if (!pages.length) pagesEl.innerHTML = '<div class="ds-muted">Aucune page enregistrée pour l’instant.</div>';
+      else {
+        const max = Math.max.apply(null, pages.map(p => Number(p.visites) || 0)) || 1;
+        const rows = pages.map(p => {
+          const n = Number(p.visites) || 0;
+          const pct = Math.max(3, Math.round(n / max * 100));
+          return `<tr><td><strong>${esc(p.path || '/')}</strong><div style="height:6px;border-radius:999px;background:#e2e8f0;margin-top:6px;max-width:260px;"><div style="height:100%;border-radius:999px;background:linear-gradient(90deg,#6366f1,#f472b6);width:${pct}%"></div></div></td><td style="white-space:nowrap;">${esc(String(n))}</td></tr>`;
+        }).join('');
+        pagesEl.innerHTML = tableWrap(['Page', 'Visites'], rows, 'Aucune page');
+      }
+    }
+
+    // Provenance : d'où viennent les visiteurs (moteur, réseau social, direct).
+    if (sourcesEl) {
+      const sources = Array.isArray(visites.sources) ? visites.sources : [];
+      sourcesEl.innerHTML = sources.length
+        ? `<div class="kv-list">${sources.map(s => `<div class="kv"><span class="k">${esc(s.source || 'Accès direct')}</span><span class="v">${esc(String(s.visites || 0))}</span></div>`).join('')}</div>`
+        : '<div class="ds-muted">Aucune provenance enregistrée.</div>';
+    }
+
+    // 14 jours : la tendance, en barres simples.
+    if (daysEl) {
+      const jours = Array.isArray(visites.jours) ? visites.jours : [];
+      const max = Math.max.apply(null, jours.map(j => Number(j.visites) || 0)) || 1;
+      daysEl.innerHTML = jours.length ? `<div class="ds-stack" style="gap:6px;">${jours.map(j => {
+        const n = Number(j.visites) || 0;
+        const pct = Math.max(2, Math.round(n / max * 100));
+        const label = j.date ? new Date(j.date + 'T12:00:00').toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit' }) : '';
+        return `<div style="display:grid;grid-template-columns:52px 1fr 40px;align-items:center;gap:8px;font-size:.85rem;"><span class="ds-muted">${esc(label)}</span><span style="height:8px;border-radius:999px;background:#e2e8f0;overflow:hidden;"><span style="display:block;height:100%;width:${pct}%;background:linear-gradient(90deg,#fbbf24,#f472b6);"></span></span><strong style="text-align:right;">${esc(String(n))}</strong></div>`;
+      }).join('')}</div>` : '<div class="ds-muted">Aucune donnée sur la période.</div>';
+    }
+
+    // Appareils et navigateurs : adapte le site au bon écran.
+    if (devicesEl) {
+      const appareils = Array.isArray(visites.appareils) ? visites.appareils : [];
+      const navigateurs = Array.isArray(visites.navigateurs) ? visites.navigateurs : [];
+      const totalAppareils = appareils.reduce((s, a) => s + (Number(a.visites) || 0), 0) || 1;
+      devicesEl.innerHTML = `<div class="kv-list" style="margin-bottom:12px;">${appareils.map(a => `<div class="kv"><span class="k">${esc(a.nom || '—')}</span><span class="v">${esc(String(a.visites || 0))} <span class="ds-muted" style="font-size:.8rem;">(${Math.round((Number(a.visites) || 0) / totalAppareils * 100)}%)</span></span></div>`).join('') || '<div class="ds-muted">Aucun appareil enregistré.</div>'}</div>
+        <div class="ds-muted" style="font-size:.8rem;margin-bottom:6px;">Navigateurs</div>
+        <div class="kv-list">${navigateurs.map(n => `<div class="kv"><span class="k">${esc(n.nom || '—')}</span><span class="v">${esc(String(n.visites || 0))}</span></div>`).join('') || '<div class="ds-muted">Aucun navigateur enregistré.</div>'}</div>`;
+    }
+
+    if (recentEl) {
+      const recentes = Array.isArray(visites.recentes) ? visites.recentes : [];
+      if (!recentes.length) recentEl.innerHTML = '<div class="ds-muted">Aucune visite enregistrée pour l’instant.</div>';
+      else {
+        const rows = recentes.map(v => `<tr>
+          <td>${esc(fmtDate(v.date))}</td>
+          <td><strong>${esc(v.path || '/')}</strong></td>
+          <td>${esc(v.device || '—')}</td>
+          <td>${esc(v.browser || '—')}</td>
+          <td>${esc(v.referrer || 'Accès direct')}</td>
+          <td>${v.connecte ? badge('Connecté', 'badge-success') : badge('Sans compte', 'badge-neutral')}</td>
+        </tr>`).join('');
+        recentEl.innerHTML = tableWrap(['Date', 'Page', 'Appareil', 'Navigateur', 'Origine', 'Statut'], rows, 'Aucune visite');
+      }
     }
   }
 
@@ -583,6 +716,7 @@
     renderProgression(data);
     renderActivite(data);
     renderSecurite(data.admins, data.securite);
+    renderVisiteurs(data.visites);
   }
 
   async function loadOverview() {
@@ -595,7 +729,7 @@
   // ── MFA & Auth (preserved) ──
 
   function showMfaUi(title, bodyHtml, details = '') {
-    showGate(title, 'Authentification renforcée requise pour l’administration.', bodyHtml, details);
+    showGate(title, 'Vérification de sécurité requise.', bodyHtml, details);
   }
 
   async function handleAdminMfa(me) {
@@ -610,15 +744,15 @@
         const factor = verified[0];
         const { data: ch, error: chErr } = await supabase.auth.mfa.challenge({ factorId: factor.id });
         if (chErr) throw chErr;
-        showMfaUi('Validation du code TOTP',
+        showMfaUi('Validation de la connexion',
           `<div class="ds-stack" style="width:100%;max-width:360px;text-align:left;gap:10px;">
             <div class="alert alert-info">Saisissez le code à 6 chiffres généré par votre application d’authentification.</div>
-            <div class="field"><label for="mfaCode">Code TOTP</label><input class="input" id="mfaCode" inputmode="numeric" autocomplete="one-time-code" placeholder="000000" maxlength="8"></div>
+            <div class="field"><label for="mfaCode">Code de vérification</label><input class="input" id="mfaCode" inputmode="numeric" autocomplete="one-time-code" placeholder="000000" maxlength="8"></div>
             <div id="mfaErr" class="alert alert-danger" style="display:none;"></div>
             <button class="btn btn-primary" id="mfaVerifyBtn" type="button">Valider</button>
             <button class="btn btn-secondary" id="mfaSignOutBtn" type="button">Se déconnecter</button>
           </div>`,
-          'La session doit être élevée au niveau MFA (aal2) pour accéder aux fonctions administratives.');
+          'Saisissez le code à 6 chiffres de votre application d’authentification pour continuer.');
         $('#mfaSignOutBtn').onclick = async () => { try { await supabase.auth.signOut(); } catch (_) {} showAdminLogin(); };
         $('#mfaVerifyBtn').onclick = async () => {
           const code = ($('#mfaCode').value || '').trim();
@@ -645,18 +779,17 @@
       const qrSvg = totpInfo.qr_code || '';
       const secret = totpInfo.secret || '';
       const uri = totpInfo.uri || '';
-      showMfaUi('Activer la double authentification (TOTP)',
+      showMfaUi('Activer la vérification en deux étapes',
         `<div class="ds-stack" style="width:100%;max-width:420px;text-align:left;gap:10px;">
           <div class="alert alert-info">Scannez ce QR code avec votre application d’authentification (Google Authenticator, Authy, etc.), puis saisissez le code généré.</div>
-          ${qrSvg ? `<div style="display:flex;justify-content:center;">${qrSvg.startsWith('<') ? qrSvg : `<img alt="QR code TOTP" src="${esc(qrSvg)}" style="max-width:220px;">`}</div>` : ''}
+          ${qrSvg ? `<div style="display:flex;justify-content:center;">${qrSvg.startsWith('<') ? qrSvg : `<img alt="QR code" src="${esc(qrSvg)}" style="max-width:220px;">`}</div>` : ''}
           ${secret ? `<div class="field"><label>Clé secrète (si besoin)</label><input class="input" readonly value="${esc(secret)}"></div>` : ''}
-          ${uri && !secret ? `<div class="field"><label>URI TOTP</label><input class="input" readonly value="${esc(uri)}"></div>` : ''}
           <div class="field"><label for="mfaEnrollCode">Code de vérification</label><input class="input" id="mfaEnrollCode" inputmode="numeric" autocomplete="one-time-code" placeholder="000000" maxlength="8"></div>
           <div id="mfaErr" class="alert alert-danger" style="display:none;"></div>
           <button class="btn btn-primary" id="mfaEnrollBtn" type="button">Activer et valider</button>
           <button class="btn btn-secondary" id="mfaSignOutBtn" type="button">Se déconnecter</button>
         </div>`,
-        'L’accès admin exige une session MFA (aal2). Cette activation est propre à votre compte administrateur.');
+        'Cette activation protège votre compte administrateur.');
       $('#mfaSignOutBtn').onclick = async () => { try { await supabase.auth.signOut(); } catch (_) {} showAdminLogin(); };
       $('#mfaEnrollBtn').onclick = async () => {
         const code = ($('#mfaEnrollCode').value || '').trim();
@@ -675,13 +808,13 @@
         }
       };
     } catch (e) {
-      showGate('Double authentification indisponible', 'Impossible de préparer la vérification MFA pour cette session.',
+      showGate('Vérification indisponible', 'La vérification de sécurité n’a pas pu être préparée pour cette session.',
         `<div class="ds-stack" style="width:100%;max-width:360px;gap:10px;">
-          <div class="alert alert-danger">${esc(e && e.message ? e.message : 'Erreur MFA.')}</div>
+          <div class="alert alert-danger">${esc(e && e.message ? e.message : 'Erreur de vérification.')}</div>
           <button class="btn btn-secondary" id="retryAdmin">Réessayer</button>
           <button class="btn btn-ghost" id="mfaSignOutBtn">Se déconnecter</button>
         </div>`,
-        'Vérifiez que l’authentification multifacteur (TOTP) est activée dans la configuration du fournisseur d’identité (Supabase) et que ce compte peut l’utiliser.');
+        'Réessayez dans un instant. Si le problème persiste, reconnectez-vous.');
       const r = $('#retryAdmin'); if (r) r.onclick = () => verifyAndEnter();
       const so = $('#mfaSignOutBtn'); if (so) so.onclick = async () => { try { await supabase.auth.signOut(); } catch (_) {} showAdminLogin(); };
     }
@@ -726,13 +859,13 @@
           <div class="alert ${emailSent ? 'alert-warning' : 'alert-danger'}">
             ${emailSent
               ? 'Un email de confirmation a été envoyé aux destinataires autorisés. L’accès admin restera bloqué tant que la demande n’est pas approuvée.'
-              : 'La demande d’approbation a été créée, mais l’email n’a pas pu être envoyé. Accès bloqué (fail-closed).'}
+              : 'La demande d’approbation a été créée, mais l’email n’a pas pu être envoyé. Accès suspendu par précaution.'}
           </div>
           <div class="ds-muted" style="font-size:.9rem;">Compte: <strong>${esc(me.email || 'admin')}</strong><br>Confirmations : <strong>${recues}/${requis}</strong><br>Expiration: <strong>${esc(expiresAt)}</strong></div>
           <button class="btn btn-primary" id="approvalRetryBtn">Vérifier l’approbation</button>
           <button class="btn btn-ghost" id="approvalSignOutBtn">Se déconnecter</button>
         </div>`,
-        'Après approbation du lien reçu par email, cliquez sur “Vérifier l’approbation”. La MFA reste requise.'
+        'Après approbation du lien reçu par email, cliquez sur “Vérifier l’approbation”.'
       );
       const rb = $('#approvalRetryBtn'); if (rb) rb.onclick = () => verifyAndEnter();
       const so = $('#approvalSignOutBtn'); if (so) so.onclick = async () => { try { await supabase.auth.signOut(); } catch (_) {} showAdminLogin(); };
@@ -745,11 +878,6 @@
     const email = me.email || session.user.email || 'Administrateur';
     $('#adminIdentity').textContent = email;
     $('#adminAvatar').textContent = (email.trim()[0] || 'A').toUpperCase();
-    const mfaTxt = me.mfa ? (me.mfa.valide ? 'MFA: validée' : (me.mfa.nonConfigure ? 'MFA: à configurer' : 'MFA: active')) : 'MFA: —';
-    $('#adminMfaStatus').textContent = mfaTxt;
-    if (me.mfa && me.mfa.nonConfigure) {
-      const al = $('#adminAlert'); al.style.display = ''; al.className = 'alert alert-warning'; al.textContent = 'Double authentification (TOTP) non configurée sur ce compte administrateur : activez-la pour renforcer la sécurité.';
-    }
 
     if (!window.__adminNavBound) {
       window.__adminNavBound = true;
@@ -758,6 +886,7 @@
       window.addEventListener('popstate', () => { setView(viewFromPath()); });
       $('#adminLogoutBtn').addEventListener('click', async () => { try { await supabase.auth.signOut(); } catch (_) {} try { sessionStorage.setItem('auth_notice', 'Vous avez été déconnecté.'); } catch(_) {} location.replace('/connexion'); });
       const rb = $('#refreshOverviewBtn'); if (rb) rb.addEventListener('click', () => loadOverview().catch(() => {}));
+      const rv = $('#refreshVisitorsBtn'); if (rv) rv.addEventListener('click', () => loadOverview().catch(() => {}));
     }
 
     setView(viewFromPath());
@@ -775,7 +904,6 @@
       $('#adminLayout').style.display = 'flex';
       $('#adminIdentity').textContent = 'admin@revisy.app (aperçu)';
       $('#adminAvatar').textContent = 'A';
-      $('#adminMfaStatus').textContent = 'MFA: validée';
       const al = $('#adminAlert'); al.style.display = ''; al.className = 'alert alert-info'; al.textContent = 'Mode aperçu : données illustratives affichées pour présenter l’interface (aucune donnée réelle ni action sensible).';
       if (!window.__adminNavBound) {
         window.__adminNavBound = true;
@@ -784,6 +912,7 @@
         window.addEventListener('popstate', () => { setView(viewFromPath()); });
         $('#adminLogoutBtn').addEventListener('click', () => { location.href = '/administration?demo=1'; });
         const rb = $('#refreshOverviewBtn'); if (rb) rb.addEventListener('click', () => loadOverview().catch(() => {}));
+        const rv = $('#refreshVisitorsBtn'); if (rv) rv.addEventListener('click', () => loadOverview().catch(() => {}));
       }
       setView(viewFromPath());
       await loadOverview();

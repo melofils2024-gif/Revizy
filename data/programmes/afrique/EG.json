@@ -1,0 +1,17 @@
+{
+  "pays": "EG",
+  "nom": "Égypte",
+  "source_officielle": "Ministère de l'Éducation égyptien - à confirmer",
+  "url_source": "",
+  "annee_programme": "",
+  "verifie": false,
+  "niveaux": {
+    "brevet": {
+      "matieres": {}
+    },
+    "bac": {
+      "series": {}
+    }
+  },
+  "notes": "Programmes Thanaweya Amma à sourcer officiellement."
+}

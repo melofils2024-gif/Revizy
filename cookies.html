@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Cookies et stockage local — Revisy</title>
-<meta name="description" content="Revisy n depositing aucun cookie publicitaire ni traceur : cette page explique précisément ce qui est stocké dans votre navigateur et pourquoi.">
+<meta name="description" content="Revisy ne dépose aucun cookie publicitaire ni traceur : cette page explique précisément ce qui est stocké dans votre navigateur et pourquoi.">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="icon" href="/favicon-32.png" sizes="32x32" type="image/png">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png" sizes="180x180">
@@ -50,13 +50,13 @@
     </div>
 
     <div class="encadre">
-      <strong>En résumé :</strong> Revisy ne dépose <strong>aucun cookie</strong> — ni cookie publicitaire, ni traceur, ni pixel. Un bandeau de consentement vous est néanmoins présenté à la première visite : il vous permet de <strong>refuser</strong> tout usage non essentiel et de choisir les modalités (tout accepter / essentiels seuls / personnaliser). Votre choix est mémorisé sur votre appareil. Les seules autres données conservées dans votre navigateur sont celles que vous avez demandées (session, pays choisi, cache de cours), et vous pouvez les effacer à tout moment.
+      <strong>En résumé :</strong> Revisy ne dépose <strong>aucun cookie publicitaire</strong>, ni traceur, ni pixel. Un seul cookie anonyme — <code>revisy_vid</code> — est posé pour compter les visites du site (y compris celles des visiteurs non inscrits) : il est <em>HttpOnly</em>, ne contient aucune donnée personnelle et expire au bout d'un an. Un bandeau de consentement vous est néanmoins présenté à la première visite : il vous permet de <strong>refuser</strong> tout usage non essentiel et de choisir les modalités (tout accepter / essentiels seuls / personnaliser). Votre choix est mémorisé sur votre appareil. Les seules autres données conservées dans votre navigateur sont celles que vous avez demandées (session, pays choisi, cache de cours), et vous pouvez les effacer à tout moment.
     </div>
 
     <h2>1. Ce que nous déposons… et ne déposons pas</h2>
     <p>Le site est volontairement sobre : rien n'est mesuré à des fins publicitaires ou de profilage.</p>
     <ul>
-      <li><strong>Aucun cookie</strong> n'est écrit par le site (ni par le navigateur à la demande du site).</li>
+      <li><strong>Un seul cookie</strong> est posé par le site : <code>revisy_vid</code> (HttpOnly, <code>Path=/</code>, durée d'un an). Il identifie de façon anonyme un visiteur pour compter les visites du site ; il ne permet ni de vous identifier, ni de vous tracer, et aucune donnée personnelle n'y figure.</li>
       <li><strong>Aucun traceur</strong>, aucun pixel, aucun réseau publicitaire, aucun outil d'analyse d'audience tiers.</li>
       <li><strong>Aucun partage</strong> de votre activité avec un tiers pour de la publicité.</li>
       <li>Les seuls scripts externes chargés sont la bibliothèque d'authentification <em>Supabase</em>, l'icône <em>Lucide</em>, <em>MathJax</em> (affichage des formules mathématiques) et la page de paiement <em>FedaPay</em>. Aucun de ces scripts ne dépose de cookie publicitaire de notre part.</li>
@@ -115,6 +115,7 @@
       <li>l'empreinte du navigateur (<em>user agent</em>) et l'écran, utilisés pour adapter l'affichage ;</li>
       <li>les pages et ressources demandées.</li>
     </ul>
+    <p>Pour compter les visites du site (y compris celles des visiteurs non inscrits), le serveur enregistre en base des lignes anonymes — identifiant visiteur et adresse IP <strong>hachés</strong> (SHA-256), page demandée, origine approximative, type d'appareil, navigateur, pays — et ne garde aucune donnée personnelle en clair. Les visites sont dédupliquées à 30 minutes par page et par visiteur, et rien n'est collecté si votre navigateur demande de ne pas être suivi (DNT/GPC). Rien de ce suivi n'est visible côté navigateur : la base et l'interface d'administration de statistiques sont protégées.</p>
     <p>Ces informations ne sont ni revendues, ni utilisées pour de la publicité. Elles peuvent être conservées brièvement dans les journaux du serveur, notamment à des fins de sécurité (voir la <a href="/politique-de-confidentialite">politique de confidentialité</a>).</p>
 
     <h2>4. Comment tout effacer</h2>

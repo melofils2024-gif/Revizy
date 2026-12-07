@@ -1,0 +1,17 @@
+{
+  "pays": "NA",
+  "nom": "Namibie",
+  "source_officielle": "Ministry of Education (Namibia) - à confirmer",
+  "url_source": "",
+  "annee_programme": "",
+  "verifie": false,
+  "niveaux": {
+    "brevet": {
+      "matieres": {}
+    },
+    "bac": {
+      "series": {}
+    }
+  },
+  "notes": "Curriculum NSSC/JSC à sourcer officiellement."
+}

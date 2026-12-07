@@ -1,0 +1,17 @@
+{
+  "pays": "LY",
+  "nom": "Libye",
+  "source_officielle": "Ministry of Education (Libya) - à confirmer",
+  "url_source": "",
+  "annee_programme": "",
+  "verifie": false,
+  "niveaux": {
+    "brevet": {
+      "matieres": {}
+    },
+    "bac": {
+      "series": {}
+    }
+  },
+  "notes": "Curriculum secondaire à sourcer officiellement."
+}

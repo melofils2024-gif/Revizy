@@ -1,0 +1,17 @@
+{
+  "pays": "DZ",
+  "nom": "Algérie",
+  "source_officielle": "Ministère de l'Éducation nationale (Algérie) - à confirmer",
+  "url_source": "",
+  "annee_programme": "",
+  "verifie": false,
+  "niveaux": {
+    "brevet": {
+      "matieres": {}
+    },
+    "bac": {
+      "series": {}
+    }
+  },
+  "notes": "Programmes secondaires à sourcer officiellement (BEM/BAC)."
+}

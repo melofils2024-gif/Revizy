@@ -1,0 +1,17 @@
+{
+  "pays": "BI",
+  "nom": "Burundi",
+  "source_officielle": "Ministère de l'Éducation (Burundi) - à confirmer",
+  "url_source": "",
+  "annee_programme": "",
+  "verifie": false,
+  "niveaux": {
+    "brevet": {
+      "matieres": {}
+    },
+    "bac": {
+      "series": {}
+    }
+  },
+  "notes": "Programmes secondaires à sourcer officiellement (EBE post-fondamental / humanités)."
+}

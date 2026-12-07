@@ -1,0 +1,606 @@
+/* ============================================================
+   Emotion design — couche d'émotion discrète, sans dépendance.
+   Chargée uniquement sur les pages qui en ont besoin :
+   accueil, connexion, espace élève.
+   Tout est décoratif : désactivé si « prefers-reduced-motion ».
+   ============================================================ */
+
+:root {
+  --emo-warm-1: #fff7ed;
+  --emo-warm-2: #ffe4e6;
+  --emo-warm-3: #eef2ff;
+  --emo-heart: #f43f5e;
+  --emo-ink: #1e1b4b;
+}
+
+@keyframes emoRise {
+  from { opacity: 0; transform: translateY(14px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes emoPop {
+  0%   { opacity: 0; transform: scale(.96); }
+  60%  { opacity: 1; transform: scale(1.01); }
+  100% { opacity: 1; transform: scale(1); }
+}
+
+@keyframes emoFloat {
+  0%, 100% { transform: translate3d(0, 0, 0) scale(1); }
+  50%      { transform: translate3d(0, -18px, 0) scale(1.04); }
+}
+
+@keyframes emoHeart {
+  0%, 100% { transform: scale(1); }
+  18%      { transform: scale(1.18); }
+  36%      { transform: scale(1); }
+  54%      { transform: scale(1.1); }
+}
+
+/* ---------- Accueil ---------------------------------------- */
+
+/* Entrée progressive du hero : le regard suit le titre, puis l'action. */
+.hero-title        { animation: emoRise .65s cubic-bezier(.22,.61,.36,1) both; }
+.hero-subtitle     { animation: emoRise .65s cubic-bezier(.22,.61,.36,1) .08s both; }
+.emo-hero-note     { animation: emoRise .65s cubic-bezier(.22,.61,.36,1) .16s both; }
+.hero-search-wrapper { animation: emoRise .65s cubic-bezier(.22,.61,.36,1) .22s both; }
+.stats-row         { animation: emoRise .65s cubic-bezier(.22,.61,.36,1) .3s both; }
+
+.emo-hero-note {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin: 10px 0 4px;
+  padding: 8px 14px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, var(--emo-warm-1), var(--emo-warm-2));
+  border: 1px solid rgba(244, 114, 182, .28);
+  color: var(--emo-ink);
+  font-size: .92rem;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.emo-hero-note > span:first-child {
+  display: inline-block;
+  animation: emoHeart 2.8s ease-in-out 1s infinite;
+}
+
+/* Les matières apparaissent une à une : la bibliothèque « respire ». */
+.matiere-card { animation: emoRise .5s cubic-bezier(.22,.61,.36,1) both; }
+.matiere-card:nth-child(2) { animation-delay: .05s; }
+.matiere-card:nth-child(3) { animation-delay: .1s; }
+.matiere-card:nth-child(4) { animation-delay: .15s; }
+.matiere-card:nth-child(5) { animation-delay: .2s; }
+.matiere-card:nth-child(6) { animation-delay: .25s; }
+.matiere-card:nth-child(n+7) { animation-delay: .3s; }
+
+/* Pastilles de statistiques : petite chaleur au survol. */
+.stat-pill { transition: transform .18s ease, box-shadow .18s ease, border-color .18s ease; }
+.stat-pill:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 8px 20px rgba(37, 99, 235, .12);
+  border-color: rgba(37, 99, 235, .28);
+}
+
+/* ---------- Connexion -------------------------------------- */
+
+/* Halos chauds en arrière-plan : la page d'authentification rassure. */
+.emo-blobs {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 0;
+}
+.emo-blobs span {
+  position: absolute;
+  border-radius: 50%;
+  filter: blur(60px);
+  opacity: .55;
+  animation: emoFloat 14s ease-in-out infinite;
+}
+.emo-blobs span:nth-child(1) {
+  width: 340px; height: 340px; left: -80px; top: -60px;
+  background: radial-gradient(circle, #ffe4e6, transparent 70%);
+}
+.emo-blobs span:nth-child(2) {
+  width: 300px; height: 300px; right: -70px; top: 18%;
+  background: radial-gradient(circle, #e0e7ff, transparent 70%);
+  animation-delay: 2.5s;
+}
+.emo-blobs span:nth-child(3) {
+  width: 380px; height: 380px; left: 22%; bottom: -140px;
+  background: radial-gradient(circle, #fef3c7, transparent 70%);
+  animation-delay: 5s;
+}
+.auth-wrap { position: relative; z-index: 1; }
+.auth-card { animation: emoPop .45s cubic-bezier(.22,.61,.36,1) both; }
+
+/* Le message de retour (succès, erreur) arrive comme une réponse vivante. */
+.msg.show { animation: emoPop .3s ease-out both; }
+.msg.success { position: relative; padding-left: 38px; }
+.msg.success::before {
+  content: "✓";
+  position: absolute;
+  left: 12px; top: 50%;
+  transform: translateY(-50%);
+  width: 20px; height: 20px;
+  border-radius: 50%;
+  background: #16a34a;
+  color: #fff;
+  font-size: .75rem;
+  font-weight: 800;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* Le formulaire actif glisse doucement quand on change d'onglet. */
+.auth-body form:not(.hidden) { animation: emoRise .3s cubic-bezier(.22,.61,.36,1) both; }
+
+.emo-reassurance {
+  text-align: center;
+  margin: 14px auto 0;
+  max-width: 420px;
+  color: var(--ds-text-muted, #64748b);
+  font-size: .85rem;
+  line-height: 1.5;
+}
+
+/* ---------- Espace élève ----------------------------------- */
+
+.welcome-banner.card {
+  background:
+    radial-gradient(600px 220px at 100% 0%, rgba(254, 243, 199, .55), transparent 70%),
+    linear-gradient(135deg, #ffffff 0%, #eff6ff 100%);
+  overflow: hidden;
+  position: relative;
+}
+.welcome-banner.card::after {
+  content: "";
+  position: absolute;
+  right: -60px; top: -60px;
+  width: 180px; height: 180px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(244, 114, 182, .18), transparent 70%);
+  pointer-events: none;
+}
+
+.emo-encouragement {
+  margin: 10px 0 0;
+  font-size: .9rem;
+  font-weight: 600;
+  color: #9d174d;
+}
+
+/* Cartes de chiffres : réaction douce au survol, jamais de mouvement brusque. */
+.stat-card { transition: transform .18s ease, box-shadow .18s ease; }
+.stat-card:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--ds-shadow-md, 0 8px 24px rgba(15, 23, 42, .08));
+}
+
+/* ---------- Accessibilité ---------------------------------- */
+
+@media (prefers-reduced-motion: reduce) {
+  .hero-title, .hero-subtitle, .emo-hero-note, .hero-search-wrapper, .stats-row,
+  .matiere-card, .auth-card, .msg.show, .auth-body form:not(.hidden),
+  .emo-blobs span, .emo-hero-note > span:first-child {
+    animation: none !important;
+  }
+  .stat-pill:hover, .stat-card:hover { transform: none; }
+}
+
+
+/* ============================================================
+   Le film Revisy — séquence émotion, lecture automatique.
+   Aucun quiz, aucun bouton d'étape : on regarde, simplement.
+   ============================================================ */
+
+.film-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 12000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px 16px;
+  background: radial-gradient(120% 140% at 50% 0%, rgba(30, 27, 75, .93), rgba(3, 6, 14, .97));
+  overflow-y: auto;
+}
+
+.film-player {
+  width: min(880px, 100%);
+  max-height: calc(100vh - 48px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, .09);
+  border-radius: 22px;
+  background: #0b0f1a;
+  color: #f5efe6;
+  box-shadow: 0 40px 90px rgba(0, 0, 0, .55);
+  animation: emoPop .4s cubic-bezier(.22, .61, .36, 1) both;
+}
+
+.film-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 16px 20px 12px;
+}
+.film-header-info { min-width: 0; }
+.film-pill {
+  display: inline-block;
+  margin-bottom: 6px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: rgba(244, 114, 182, .14);
+  border: 1px solid rgba(244, 114, 182, .3);
+  color: #fbcfe8;
+  font-size: .68rem;
+  font-weight: 800;
+  letter-spacing: .09em;
+}
+.film-header h3 {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 700;
+  letter-spacing: -.01em;
+  color: #f8fafc;
+}
+.film-close {
+  flex: 0 0 auto;
+  width: 34px;
+  height: 34px;
+  border: 1px solid rgba(255, 255, 255, .16);
+  border-radius: 50%;
+  background: rgba(255, 255, 255, .06);
+  color: #e2e8f0;
+  font-size: .95rem;
+  line-height: 1;
+  cursor: pointer;
+  transition: background .15s ease, border-color .15s ease;
+}
+.film-close:hover { background: rgba(244, 114, 182, .2); border-color: rgba(244, 114, 182, .4); }
+
+.film-stage {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 340px;
+  overflow: hidden;
+  background: radial-gradient(120% 90% at 20% 10%, #141a2e 0%, #0a0e1a 55%, #05070d 100%);
+}
+
+.film-light {
+  position: absolute;
+  border-radius: 50%;
+  filter: blur(70px);
+  opacity: .45;
+  pointer-events: none;
+  animation: filmBreathe 12s ease-in-out infinite;
+}
+.film-light--warm {
+  width: 60%; height: 70%; left: -10%; top: -20%;
+  background: radial-gradient(circle, rgba(251, 191, 36, .38), transparent 68%);
+}
+.film-light--cool {
+  width: 55%; height: 70%; right: -12%; bottom: -22%;
+  background: radial-gradient(circle, rgba(99, 102, 241, .42), transparent 68%);
+  animation-delay: 3.5s;
+}
+.film-vignette {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(90% 80% at 50% 50%, transparent 45%, rgba(0, 0, 0, .55) 100%);
+}
+
+@keyframes filmBreathe {
+  0%, 100% { transform: translate3d(0, 0, 0) scale(1); opacity: .4; }
+  50%      { transform: translate3d(0, -14px, 0) scale(1.08); opacity: .6; }
+}
+
+/* Chaque plan porte une photo, très présente mais adoucie : l'émotion
+   passe par l'image, le texte reste lisible au-dessus. */
+.film-scene > .film-bg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: .5;
+  filter: saturate(.9) contrast(1.02);
+  transform: scale(1.03);
+  z-index: 0;
+}
+.film-scene > .film-bg--alt {
+  object-position: 22% 55%;
+  transform: scale(1.12);
+}
+.film-scene::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(75% 65% at 50% 48%, rgba(5, 7, 13, .28), rgba(5, 7, 13, .8) 100%),
+    linear-gradient(180deg, rgba(5, 7, 13, .4), rgba(5, 7, 13, .62));
+  z-index: 1;
+  pointer-events: none;
+}
+.film-scene > :not(.film-bg) { position: relative; z-index: 2; }
+
+/* Une scène = un plan fixe, un fondu long. Rien à cliquer. */
+.film-scene {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  padding: 36px 30px;
+  text-align: center;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity .9s ease, visibility .9s ease;
+}
+.film-scene.is-active { opacity: 1; visibility: visible; }
+
+.film-scene.is-active .film-kicker { animation: emoRise .7s cubic-bezier(.22,.61,.36,1) .05s both; }
+.film-scene.is-active .film-line   { animation: emoRise .85s cubic-bezier(.22,.61,.36,1) .18s both; }
+.film-scene.is-active .film-sub    { animation: emoRise .85s cubic-bezier(.22,.61,.36,1) .34s both; }
+.film-scene.is-active .film-chips  { animation: emoRise .85s cubic-bezier(.22,.61,.36,1) .48s both; }
+
+.film-kicker {
+  margin: 0;
+  font-size: .74rem;
+  font-weight: 800;
+  letter-spacing: .16em;
+  text-transform: uppercase;
+  color: #fda4af;
+}
+.film-scene[data-mood="doute"]   .film-kicker { color: #c7d2fe; }
+.film-scene[data-mood="espoir"] .film-kicker { color: #fcd34d; }
+.film-scene[data-mood="douceur"] .film-kicker { color: #fcd34d; }
+.film-scene[data-mood="nuit"]    .film-kicker { color: #a5b4fc; }
+.film-scene[data-mood="matin"]   .film-kicker { color: #fde68a; }
+
+.film-line {
+  margin: 0;
+  max-width: 22ch;
+  font-size: clamp(1.35rem, 3vw, 2.15rem);
+  line-height: 1.25;
+  font-weight: 700;
+  letter-spacing: -.02em;
+  color: #fdfcfb;
+  text-wrap: balance;
+}
+.film-sub {
+  margin: 0;
+  max-width: 50ch;
+  font-size: .95rem;
+  line-height: 1.7;
+  color: #cbd5e1;
+}
+
+.film-chips {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 4px;
+}
+.film-chip {
+  padding: 5px 12px;
+  border: 1px solid rgba(255, 255, 255, .18);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, .06);
+  color: #e2e8f0;
+  font-size: .76rem;
+  font-weight: 600;
+}
+.film-chip.warm {
+  border-color: rgba(251, 191, 36, .4);
+  background: rgba(251, 191, 36, .12);
+  color: #fde68a;
+}
+
+/* Pied du film : progression, compteur, sortie. */
+.film-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 20px 18px;
+  border-top: 1px solid rgba(255, 255, 255, .07);
+  background: rgba(255, 255, 255, .02);
+}
+.film-progress {
+  flex: 1 1 220px;
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, .12);
+  overflow: hidden;
+}
+.film-progress span {
+  display: block;
+  width: 0;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #f472b6, #fbbf24);
+  transition: width .45s linear;
+}
+.film-counter {
+  font-size: .75rem;
+  font-weight: 700;
+  color: #94a3b8;
+  font-variant-numeric: tabular-nums;
+}
+.film-actions { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+.film-skip,
+.film-replay {
+  padding: 7px 14px;
+  border: 1px solid rgba(255, 255, 255, .16);
+  border-radius: 999px;
+  background: transparent;
+  color: #cbd5e1;
+  font-size: .78rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: color .15s ease, border-color .15s ease;
+}
+.film-skip:hover,
+.film-replay:hover { color: #ffffff; border-color: rgba(255, 255, 255, .4); }
+.film-cta {
+  padding: 9px 18px;
+  border: 0;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #fde68a, #fca5a5);
+  color: #3b0764;
+  font-size: .82rem;
+  font-weight: 800;
+  cursor: pointer;
+  box-shadow: 0 10px 24px rgba(251, 113, 133, .28);
+  transition: transform .15s ease, box-shadow .15s ease;
+}
+.film-cta:hover { transform: translateY(-1px); box-shadow: 0 14px 28px rgba(251, 113, 133, .38); }
+
+@media (max-width: 720px) {
+  .film-backdrop { padding: 0; align-items: stretch; }
+  .film-player { width: 100%; max-height: 100vh; height: 100vh; border-radius: 0; border: 0; }
+  .film-header { padding: 12px 14px 10px; }
+  .film-header h3 { font-size: .9rem; }
+  .film-stage { min-height: 0; }
+  .film-scene { padding: 26px 18px; gap: 10px; }
+  .film-line { max-width: 20ch; }
+  .film-sub { font-size: .88rem; }
+  .film-footer { padding: 12px 14px 16px; }
+  .film-actions { width: 100%; margin-left: 0; }
+  .film-cta { margin-left: auto; }
+}
+
+/* ---------- Voix humaines (accueil) ------------------------- */
+
+.human-section {
+  max-width: 1120px;
+  margin: 48px auto 0;
+  padding: 0 20px;
+}
+.human-intro {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 22px;
+  align-items: center;
+  margin-bottom: 26px;
+}
+.human-head {
+  max-width: 640px;
+  margin: 0 auto 22px;
+  text-align: center;
+}
+.human-intro .human-head { margin: 0 auto; }
+
+.human-photo {
+  margin: 0;
+  border-radius: 22px;
+  overflow: hidden;
+  border: 1px solid rgba(244, 114, 182, .22);
+  box-shadow: 0 18px 40px rgba(15, 23, 42, .12), 0 2px 0 rgba(255, 255, 255, .7) inset;
+  background: linear-gradient(180deg, #fff7ed, #ffe4e6);
+}
+.human-photo img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  aspect-ratio: 16 / 10;
+  object-fit: cover;
+  object-position: 50% 38%;
+}
+.human-photo figcaption {
+  padding: 10px 16px 12px;
+  font-size: .82rem;
+  color: #7c2d12;
+  font-weight: 600;
+  text-align: center;
+  background: linear-gradient(135deg, #fff7ed, #ffe4e6);
+}
+
+@media (min-width: 860px) {
+  .human-intro { grid-template-columns: 1.05fr .95fr; gap: 34px; }
+  .human-intro .human-head { text-align: left; }
+}
+.human-eyebrow {
+  display: inline-block;
+  margin-bottom: 10px;
+  padding: 5px 14px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, var(--emo-warm-1), var(--emo-warm-2));
+  border: 1px solid rgba(244, 114, 182, .28);
+  color: var(--emo-ink);
+  font-size: .78rem;
+  font-weight: 800;
+}
+.human-head h2 {
+  margin: 0 0 8px;
+  font-size: clamp(1.3rem, 2.6vw, 1.7rem);
+  line-height: 1.3;
+  letter-spacing: -.015em;
+}
+.human-head p {
+  margin: 0;
+  font-size: .95rem;
+  line-height: 1.65;
+  color: var(--ds-text-muted, #64748b);
+}
+.human-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 16px;
+}
+.human-card {
+  padding: 18px 20px;
+  border: 1px solid rgba(226, 232, 240, .9);
+  border-radius: 18px;
+  background: linear-gradient(180deg, #ffffff, #fffbf5);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, .04);
+  animation: emoRise .5s cubic-bezier(.22, .61, .36, 1) both;
+}
+.human-card:nth-child(2) { animation-delay: .08s; }
+.human-card:nth-child(3) { animation-delay: .16s; }
+.human-mark { display: block; margin-bottom: 8px; font-size: 1.35rem; line-height: 1; }
+.human-card h3 {
+  margin: 0 0 6px;
+  font-size: .98rem;
+  color: #0f172a;
+}
+.human-card p {
+  margin: 0;
+  font-size: .89rem;
+  line-height: 1.65;
+  color: #475569;
+}
+.human-signature {
+  margin: 18px auto 0;
+  text-align: center;
+  font-size: .88rem;
+  color: #64748b;
+}
+.human-signature a {
+  color: #be123c;
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .film-light { animation: none; }
+  .film-scene { transition: opacity .2s linear, visibility .2s; }
+  .film-scene.is-active .film-kicker,
+  .film-scene.is-active .film-line,
+  .film-scene.is-active .film-sub,
+  .film-scene.is-active .film-chips,
+  .human-card { animation: none !important; }
+  .film-progress span { transition: width .2s linear; }
+}

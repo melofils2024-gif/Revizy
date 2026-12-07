@@ -7,6 +7,7 @@
   <meta name="description" content="Revisy, la plateforme de révision du programme officiel du Brevet et du BAC au Bénin : cours, fiches, QCM corrigés et tuteur IA.">
   <link rel="canonical" href="https://revisy.onrender.com/">
   <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="/css/emotion.css">
 
   <!-- Icône du site (onglet de navigateur, mobile, installation PWA) -->
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
@@ -234,10 +235,15 @@
           <h1 class="hero-title"><span data-i18n="hero.title1">Révise intelligemment pour</span><br><span class="highlight" data-i18n="hero.title2">réussir tes examens.</span></h1>
           <p class="hero-subtitle" data-i18n="hero.sub">Fiches synthétiques, résumés de cours et QCM interactifs pour le Brevet (3ème) et le BAC.</p>
 
+          <p class="emo-hero-note">
+            <span aria-hidden="true">💛</span>
+            <span>Tu avances à ton rythme — chaque chapitre révisé est une victoire de plus.</span>
+          </p>
+
           <div class="hero-actions-row">
-            <button class="btn btn-video-guide" onclick="openInteractiveVideoModal()">
+            <button class="btn btn-video-guide" onclick="openRevisyFilm()">
               <span class="video-play-icon">▶</span>
-              <span data-i18n="hero.guide"><strong>Guide Vidéo (1 min)</strong> : Comment réussir avec Revisy ?</span>
+              <span data-i18n="hero.guide"><strong>Notre film (1 min)</strong> : pourquoi Revisy existe</span>
             </button>
           </div>
 
@@ -385,6 +391,39 @@
             Gagner mes premiers points <span aria-hidden="true">→</span>
           </button>
         </div>
+      </section>
+
+      <!-- ================= VOIX HUMAINES ================= -->
+      <section class="human-section" aria-labelledby="humanTitle">
+        <div class="human-intro">
+          <div class="human-head">
+            <span class="human-eyebrow">💛 Derrière Revisy</span>
+            <h2 id="humanTitle">Ce n’est pas juste une plateforme. C’est un coup de main.</h2>
+            <p>Revisy est né d’un constat simple : personne ne devrait affronter seul la pression du Brevet ou du BAC.</p>
+          </div>
+          <figure class="human-photo">
+            <img src="assets/emo-humain.jpg" alt="Un tuteur Revisy sourit en expliquant un exercice à un élève, cahiers ouverts sur la table." width="1392" height="752" loading="lazy">
+            <figcaption>Un vrai échange, pas un ticket de support.</figcaption>
+          </figure>
+        </div>
+        <div class="human-grid">
+          <article class="human-card">
+            <span class="human-mark" aria-hidden="true">🇧🇯</span>
+            <h3>Fait au Bénin, pour le Bénin</h3>
+            <p>Fiches, QCM et annales suivent les référentiels du MEMP et de l’OBB : les matières que tu passes vraiment, pas du contenu générique.</p>
+          </article>
+          <article class="human-card">
+            <span class="human-mark" aria-hidden="true">📚</span>
+            <h3>Pensé pour les vrais sujets</h3>
+            <p>Chaque fiche va à l’essentiel — définitions, méthodes, pièges du jury. Le but n’est pas de tout lire, mais de comprendre ce qui tombe.</p>
+          </article>
+          <article class="human-card">
+            <span class="human-mark" aria-hidden="true">💬</span>
+            <h3>Une équipe qui répond vraiment</h3>
+            <p>Bloqué, inquiet, ou juste besoin d’un conseil ? Écris-nous : un humain lit chaque message et prend le temps de te répondre.</p>
+          </article>
+        </div>
+        <p class="human-signature">Une question, un doute, un souci ? <a href="/contact">Parle-nous</a> — on te répond, vraiment.</p>
       </section>
 
       <section class="reviews-section">
@@ -877,138 +916,76 @@
 
   </main>
 
-  <!-- ================= MODAL VIDÉO INTERACTIVE EXPLICATIVE ================= -->
-  <div id="modalInteractiveVideo" class="video-modal-backdrop" style="display:none;" onclick="if(event.target===this)closeInteractiveVideoModal()">
-    <div class="interactive-video-player">
-      <div class="video-player-header">
-        <div class="video-header-info">
-          <span class="video-live-pill">● VIDÉO INTERACTIVE</span>
-          <h3 id="videoSceneTitle">Comment réussir avec Revisy ?</h3>
+  <!-- ================= NOTRE FILM — séquence émotion, lecture automatique ================= -->
+  <div id="modalRevisyFilm" class="film-backdrop" style="display:none;" onclick="if(event.target===this)closeRevisyFilm()">
+    <div class="film-player" role="dialog" aria-modal="true" aria-labelledby="filmTitle">
+      <div class="film-header">
+        <div class="film-header-info">
+          <span class="film-pill">● NOTRE FILM · 1 MINUTE</span>
+          <h3 id="filmTitle">Pourquoi Revisy existe</h3>
         </div>
-        <div style="display:flex; align-items:center; gap:12px;">
-          <span id="videoSceneCounter" class="video-scene-counter">Étape 1 / 6</span>
-          <button class="video-close-btn" onclick="closeInteractiveVideoModal()" title="Fermer">✕</button>
+        <button type="button" class="film-close" onclick="closeRevisyFilm()" aria-label="Fermer le film">✕</button>
+      </div>
+
+      <div class="film-stage">
+        <div class="film-light film-light--warm" aria-hidden="true"></div>
+        <div class="film-light film-light--cool" aria-hidden="true"></div>
+        <div class="film-vignette" aria-hidden="true"></div>
+
+        <div id="filmScene1" class="film-scene is-active" data-mood="night">
+          <img class="film-bg" src="assets/emo-nuit.jpg" alt="" aria-hidden="true" width="1392" height="752">
+          <span class="film-kicker">22 h 47 · Cotonou</span>
+          <p class="film-line">Tu révises. La maison dort.</p>
+          <p class="film-sub">Les pages se ressemblent, le silence pèse un peu. Personne ne voit ces heures — et pourtant, ce sont elles qui changent tout.</p>
+        </div>
+
+        <div id="filmScene2" class="film-scene" data-mood="doute">
+          <img class="film-bg" src="assets/emo-doute.jpg" alt="" aria-hidden="true" width="1392" height="752" loading="lazy">
+          <span class="film-kicker">On sait ce que ça fait</span>
+          <p class="film-line">« J’ai révisé… et j’ai tout oublié. »</p>
+          <p class="film-sub">Le doute, la page blanche, la peur de décevoir. Ce n’est pas un manque de sérieux : c’est simplement être humain.</p>
+        </div>
+
+        <div id="filmScene3" class="film-scene" data-mood="espoir">
+          <img class="film-bg" src="assets/emo-espoir.jpg" alt="" aria-hidden="true" width="1392" height="752" loading="lazy">
+          <span class="film-kicker">Alors on a construit Revisy autrement</span>
+          <p class="film-line">Des fiches qui vont à l’essentiel.</p>
+          <p class="film-sub">Des corrections pas à pas, les pièges du jury expliqués, et une promesse simple : ne jamais te laisser seul devant une page blanche.</p>
+          <div class="film-chips"><span class="film-chip">Fiches synthétiques</span><span class="film-chip">Exemples résolus</span><span class="film-chip">Annales</span></div>
+        </div>
+
+        <div id="filmScene4" class="film-scene" data-mood="douceur">
+          <img class="film-bg" src="assets/emo-humain.jpg" alt="" aria-hidden="true" width="1392" height="752" loading="lazy">
+          <span class="film-kicker">Ici, personne ne te juge</span>
+          <p class="film-line">Tu avances à ton rythme. Et c’est très bien.</p>
+          <p class="film-sub">Les 3 premiers chapitres de chaque matière sont gratuits. Tu testes, tu comprends, tu reprends confiance — sans carte, sans pression.</p>
+          <div class="film-chips"><span class="film-chip warm">Chap. 1 · gratuit</span><span class="film-chip warm">Chap. 2 · gratuit</span><span class="film-chip warm">Chap. 3 · gratuit</span></div>
+        </div>
+
+        <div id="filmScene5" class="film-scene" data-mood="nuit">
+          <img class="film-bg film-bg--alt" src="assets/emo-nuit.jpg" alt="" aria-hidden="true" width="1392" height="752" loading="lazy">
+          <span class="film-kicker">Quand tout le monde dort</span>
+          <p class="film-line">Quelqu’un reste éveillé avec toi.</p>
+          <p class="film-sub">Une question à minuit ? L’assistant Revisy t’explique calmement, étape par étape, aussi longtemps qu’il le faut.</p>
+        </div>
+
+        <div id="filmScene6" class="film-scene" data-mood="matin">
+          <img class="film-bg" src="assets/emo-matin.jpg" alt="" aria-hidden="true" width="1392" height="752" loading="lazy">
+          <span class="film-kicker">Et un matin…</span>
+          <p class="film-line">Tu ouvres ta convocation, et tu souris.</p>
+          <p class="film-sub">Ce jour-là, tu te souviendras de chaque soirée comme celle-ci. On sera là jusqu’au bout.</p>
         </div>
       </div>
 
-      <!-- ÉCRAN DE LA VIDÉO AVEC SES SCÈNES DYNAMIQUES -->
-      <div class="video-screen">
-        <!-- SCÈNE 1 : Choix examen & série -->
-        <div id="videoScene1" class="video-scene active">
-          <div class="scene-animation-badge">🎯 Étape 1 : Cible ton examen</div>
-          <h2 class="scene-headline">Du Brevet (3ème) aux Séries BAC (A, B, C, D, G)</h2>
-          <p class="scene-desc">Choisis en un clic ton niveau et ta série. Tous les programmes sont 100% conformes aux référentiels officiels du Bénin (MEMP & OBB).</p>
-          <div class="scene-visual-preview">
-            <div class="visual-level-capsules">
-              <span class="capsule active">Brevet 3ème</span>
-              <span class="capsule active">BAC Série A</span>
-              <span class="capsule active">BAC Série B</span>
-              <span class="capsule active highlight">BAC Série C</span>
-              <span class="capsule active">BAC Série D</span>
-              <span class="capsule active">BAC Série G</span>
-            </div>
-            <p class="visual-subtext">✨ Mathématiques, PCT, SVT, Philosophie, Français, Anglais, Économie, Histoire-Géo...</p>
-          </div>
+      <div class="film-footer">
+        <div class="film-progress" role="progressbar" aria-label="Progression du film" aria-valuemin="0" aria-valuemax="100">
+          <span id="filmProgressBar"></span>
         </div>
-
-        <!-- SCÈNE 2 : Gratuité des 3 premiers chapitres -->
-        <div id="videoScene2" class="video-scene">
-          <div class="scene-animation-badge free">🎁 Étape 2 : Démarre sans payer</div>
-          <h2 class="scene-headline">Les 3 premiers chapitres sont 100% GRATUITS !</h2>
-          <p class="scene-desc">Pas besoin de carte ni d'abonnement au départ. Tu découvres immédiatement la qualité pédagogique de chaque matière en libre accès.</p>
-          <div class="scene-visual-preview">
-            <div class="visual-cards-preview">
-              <div class="mini-card free">Chap. 1 • Gratuit ✓</div>
-              <div class="mini-card free">Chap. 2 • Gratuit ✓</div>
-              <div class="mini-card free">Chap. 3 • Gratuit ✓</div>
-              <div class="mini-card locked">Chap. 4 • 100/150 FCFA 🔒</div>
-            </div>
-            <p class="visual-subtext">💡 Teste toutes les matières avant de débloquer la suite !</p>
-          </div>
-        </div>
-
-        <!-- SCÈNE 3 : Fiches de cours et exemples résolus -->
-        <div id="videoScene3" class="video-scene">
-          <div class="scene-animation-badge">📖 Étape 3 : Cours clairs & Applications</div>
-          <h2 class="scene-headline">Des fiches synthétiques & des exemples résolus types examen</h2>
-          <p class="scene-desc">Fini les pavés incompréhensibles ! Chaque fiche va droit à l'essentiel avec les définitions, formules clés et démonstrations exigées au Bénin.</p>
-          <div class="scene-visual-preview">
-            <div class="visual-doc-sheet">
-              <div class="doc-header">📝 Formules indispensables & Démarches types</div>
-              <div class="doc-line">✓ Définitions officielles du programme</div>
-              <div class="doc-line">✓ Exemple résolu pas à pas avec critères de correction</div>
-              <div class="doc-line">✓ Pièges fréquents signalés par les jurys</div>
-            </div>
-          </div>
-        </div>
-
-        <!-- SCÈNE 4 : 30 exercices d'entraînement interactifs -->
-        <div id="videoScene4" class="video-scene">
-          <div class="scene-animation-badge quiz">🧪 Étape 4 : Teste-toi en direct !</div>
-          <h2 class="scene-headline">50 Exercices & QCM/Vrai-Faux par chapitre</h2>
-          <p class="scene-desc">Fais l'essai maintenant sur cette question type BAC PCT (Ondes) :</p>
-          <div class="interactive-video-quiz-box">
-            <p class="quiz-q-text"><strong>Question test :</strong> Quelle relation relie la célérité v, la longueur d'onde λ et la fréquence f ?</p>
-            <div class="quiz-choices">
-              <button class="btn btn-choice" onclick="testInteractiveVideoQuiz('a', true)">A) v = λ × f</button>
-              <button class="btn btn-choice" onclick="testInteractiveVideoQuiz('b', false)">B) v = λ / f²</button>
-              <button class="btn btn-choice" onclick="testInteractiveVideoQuiz('c', false)">C) v = f / λ</button>
-            </div>
-            <div id="videoQuizFeedback" class="quiz-feedback" style="display:none;"></div>
-          </div>
-        </div>
-
-        <!-- SCÈNE 5 : Paiement Mobile Money & Abonnement mensuel -->
-        <div id="videoScene5" class="video-scene">
-          <div class="scene-animation-badge pay">⚡ Étape 5 : À l'unité ou Abonnement Illimité</div>
-          <h2 class="scene-headline">100 FCFA par chapitre ou Pass Illimité (2k 3ème / 3k BAC)</h2>
-          <p class="scene-desc">Recharge par MTN Mobile Money, Moov Money ou Celtiis. Choisis entre le déblocage à la pièce ou l'abonnement mensuel illimité pour réviser tous les cours sans restriction !</p>
-          <div class="scene-visual-preview">
-            <div class="momo-badges">
-              <span class="momo-pill mtn">🟡 MTN Mobile Money</span>
-              <span class="momo-pill moov">🔵 Moov Money</span>
-              <span class="momo-pill celtiis">🟢 Celtiis Cash</span>
-            </div>
-            <p class="visual-subtext">✨ Pass Brevet 3ème : 2 000 FCFA/mois • Pass Terminale BAC : 3 000 FCFA/mois</p>
-          </div>
-        </div>
-
-        <!-- SCÈNE 6 : Assistant IA 24h/24 & Réussite -->
-        <div id="videoScene6" class="video-scene">
-          <div class="scene-animation-badge ai">🤖 Étape 6 : Tuteur IA 24h/24</div>
-          <h2 class="scene-headline">Une question à minuit ? Ton tuteur IA répond immédiatement</h2>
-          <p class="scene-desc">Bloqué sur une dérivée, une dissertation ou une réaction chimique ? L'Assistant IA de Revisy t'aide pas à pas avec bienveillance.</p>
-          <div class="scene-visual-preview">
-            <button class="btn btn-primary btn-large-cta" onclick="closeInteractiveVideoModal(); go('dashboard');">
-              🚀 C'est parti ! Commencer mes révisions gratuitement
-            </button>
-          </div>
-        </div>
-      </div>
-
-      <!-- TIMELINE ET CONTRÔLES -->
-      <div class="video-timeline-wrapper">
-        <div class="video-progress-track">
-          <div id="videoProgressBar" class="video-progress-fill"></div>
-        </div>
-        <div class="video-steps-dots">
-          <span id="videoSceneDot1" class="step-dot active" onclick="setInteractiveVideoScene(1)">1. Examen</span>
-          <span id="videoSceneDot2" class="step-dot" onclick="setInteractiveVideoScene(2)">2. Gratuit</span>
-          <span id="videoSceneDot3" class="step-dot" onclick="setInteractiveVideoScene(3)">3. Cours</span>
-          <span id="videoSceneDot4" class="step-dot" onclick="setInteractiveVideoScene(4)">4. QCM</span>
-          <span id="videoSceneDot5" class="step-dot" onclick="setInteractiveVideoScene(5)">5. Paiement</span>
-          <span id="videoSceneDot6" class="step-dot" onclick="setInteractiveVideoScene(6)">6. IA</span>
-        </div>
-      </div>
-
-      <div class="video-controls-bar">
-        <div class="ctrl-group">
-          <button id="videoPlayPauseBtn" class="btn btn-secondary btn-sm" onclick="toggleInteractiveVideoPlay()">⏸ Pause</button>
-          <button class="btn btn-outline btn-sm" onclick="prevInteractiveVideoScene()">⏮ Précédent</button>
-          <button class="btn btn-primary btn-sm" onclick="nextInteractiveVideoScene()">Suivant ⏭</button>
-        </div>
-        <div class="ctrl-group">
-          <button class="btn btn-primary" onclick="closeInteractiveVideoModal(); go('dashboard');">Accéder aux cours 📖</button>
+        <span id="filmSceneCounter" class="film-counter">1 / 6</span>
+        <div class="film-actions">
+          <button type="button" class="film-skip" id="filmSkipBtn" onclick="skipRevisyFilm()">Passer</button>
+          <button type="button" class="film-replay" id="filmReplayBtn" style="display:none;" onclick="replayRevisyFilm()">↺ Revoir</button>
+          <button type="button" class="film-cta" onclick="closeRevisyFilm(); go('dashboard');">Commencer mes révisions</button>
         </div>
       </div>
     </div>

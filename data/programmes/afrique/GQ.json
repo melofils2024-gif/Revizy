@@ -1,0 +1,17 @@
+{
+  "pays": "GQ",
+  "nom": "Guinée équatoriale",
+  "source_officielle": "Ministère de l'Éducation (Guinée équatoriale) - à confirmer",
+  "url_source": "",
+  "annee_programme": "",
+  "verifie": false,
+  "niveaux": {
+    "brevet": {
+      "matieres": {}
+    },
+    "bac": {
+      "series": {}
+    }
+  },
+  "notes": "Système hispanophone/francophone à confirmer; sourcer officiellement."
+}

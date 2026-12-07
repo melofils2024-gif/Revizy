@@ -1,0 +1,17 @@
+{
+  "pays": "CG",
+  "nom": "Congo",
+  "source_officielle": "Ministère de l'Enseignement (Congo-Brazzaville) - à confirmer",
+  "url_source": "",
+  "annee_programme": "",
+  "verifie": false,
+  "niveaux": {
+    "brevet": {
+      "matieres": {}
+    },
+    "bac": {
+      "series": {}
+    }
+  },
+  "notes": "Programmes BEPC/BAC à sourcer officiellement."
+}

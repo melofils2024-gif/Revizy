@@ -1,0 +1,17 @@
+{
+  "pays": "KM",
+  "nom": "Comores",
+  "source_officielle": "Ministère de l'Éducation (Comores) - à confirmer",
+  "url_source": "",
+  "annee_programme": "",
+  "verifie": false,
+  "niveaux": {
+    "brevet": {
+      "matieres": {}
+    },
+    "bac": {
+      "series": {}
+    }
+  },
+  "notes": "Programmes secondaires à sourcer officiellement."
+}

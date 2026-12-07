@@ -1,0 +1,17 @@
+{
+  "pays": "GM",
+  "nom": "Gambie",
+  "source_officielle": "Ministry of Basic and Secondary Education (Gambia) - à confirmer",
+  "url_source": "",
+  "annee_programme": "",
+  "verifie": false,
+  "niveaux": {
+    "brevet": {
+      "matieres": {}
+    },
+    "bac": {
+      "series": {}
+    }
+  },
+  "notes": "Curriculum WAEC/Gambia à sourcer officiellement."
+}

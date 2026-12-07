@@ -1,0 +1,17 @@
+{
+  "pays": "AO",
+  "nom": "Angola",
+  "source_officielle": "Ministério da Educação (Angola) - à confirmer",
+  "url_source": "",
+  "annee_programme": "",
+  "verifie": false,
+  "niveaux": {
+    "brevet": {
+      "matieres": {}
+    },
+    "bac": {
+      "series": {}
+    }
+  },
+  "notes": "Programmes secondaires à sourcer officiellement (portugais)."
+}

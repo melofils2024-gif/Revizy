@@ -24,6 +24,7 @@
           <p id="gateMessage" class="ds-muted" style="text-align:center;margin:0 0 16px;">Vérification des autorisations en cours…</p>
           <div id="gateActions" class="ds-stack" style="align-items:center;"></div>
           <div id="gateDetails" class="ds-muted" style="margin-top:12px;font-size:.85rem;text-align:center;"></div>
+          <div style="text-align:center;margin-top:16px;"><a class="btn btn-ghost" href="/">← Retour à l’accueil</a></div>
         </div>
       </div>
     </main>
@@ -42,14 +43,15 @@
           <a class="nav-item" href="/administration/apprenants" data-view="apprenants"><span class="nav-icon">👥</span> Apprenants</a>
           <a class="nav-item" href="/administration/progression" data-view="progression"><span class="nav-icon">📈</span> Progression</a>
           <a class="nav-item" href="/administration/statistiques" data-view="statistiques"><span class="nav-icon">📉</span> Statistiques</a>
+          <a class="nav-item" href="/administration/visiteurs" data-view="visiteurs"><span class="nav-icon">👣</span> Visiteurs</a>
           <a class="nav-item" href="/administration/activite" data-view="activite"><span class="nav-icon">🕘</span> Activité</a>
           <div class="nav-section-title">Gouvernance</div>
           <a class="nav-item" href="/administration/securite" data-view="securite"><span class="nav-icon">🛡️</span> Sécurité</a>
           <a class="nav-item" href="/administration/parametres" data-view="parametres"><span class="nav-icon">⚙️</span> Paramètres</a>
         </nav>
-        <div style="padding:16px;border-top:1px solid var(--ds-border);">
-          <div class="ds-muted" style="font-size:.8rem;margin-bottom:10px;">Session administrateur protégée (serveur + MFA selon configuration).</div>
-          <button class="btn btn-secondary" id="adminLogoutBtn" style="width:100%;">Se déconnecter</button>
+        <div style="padding:16px;border-top:1px solid var(--ds-border);display:grid;gap:8px;">
+          <a class="btn btn-secondary" href="/" style="width:100%;">← Retour à l’accueil</a>
+          <button class="btn btn-ghost" id="adminLogoutBtn" style="width:100%;">Se déconnecter</button>
         </div>
       </aside>
 
@@ -63,7 +65,7 @@
             </div>
           </div>
           <div class="topbar-right">
-            <span class="badge badge-neutral" id="adminMfaStatus">MFA: —</span>
+            <a class="btn btn-ghost" href="/">← Accueil</a>
             <span class="user-chip"><span class="avatar" id="adminAvatar">A</span><span id="adminIdentity">Administrateur</span></span>
           </div>
         </header>
@@ -123,6 +125,21 @@
             <div class="card"><div class="card-body" id="statistiquesContent"></div></div>
           </section>
 
+          <!-- Visiteurs -->
+          <section class="admin-view" data-view="visiteurs" style="display:none;">
+            <div class="section-head"><div><h2 class="section-title">Visiteurs</h2><p class="section-desc">Toutes les visites du site, y compris celles des personnes qui ne se sont pas inscrites.</p></div><button class="btn btn-secondary" id="refreshVisitorsBtn">Actualiser</button></div>
+            <div class="stat-grid" id="visitorsStats"></div>
+            <div class="section ds-grid" style="grid-template-columns:1.5fr 1fr;">
+              <div class="card"><div class="card-header"><h3 class="card-title">Pages les plus visitées</h3></div><div class="card-body" id="visitorsPages"></div></div>
+              <div class="card"><div class="card-header"><h3 class="card-title">Provenance</h3></div><div class="card-body" id="visitorsSources"></div></div>
+            </div>
+            <div class="section ds-grid" style="grid-template-columns:1fr 1fr;">
+              <div class="card"><div class="card-header"><h3 class="card-title">14 derniers jours</h3></div><div class="card-body" id="visitorsDays"></div></div>
+              <div class="card"><div class="card-header"><h3 class="card-title">Appareils et connexion</h3></div><div class="card-body" id="visitorsDevices"></div></div>
+            </div>
+            <div class="section"><div class="card"><div class="card-header"><h3 class="card-title">Visites récentes</h3></div><div class="card-body" id="visitorsRecent"></div></div></div>
+          </section>
+
           <!-- Activité -->
           <section class="admin-view" data-view="activite" style="display:none;">
             <div class="section-head"><div><h2 class="section-title">Activité</h2><p class="section-desc">Événements et activité récente (journalisation disponible).</p></div></div>
@@ -143,7 +160,7 @@
           <section class="admin-view" data-view="parametres" style="display:none;">
             <div class="section-head"><div><h2 class="section-title">Paramètres</h2><p class="section-desc">Configuration et informations d’administration.</p></div></div>
             <div class="ds-grid" style="grid-template-columns:repeat(auto-fit,minmax(280px,1fr));">
-              <div class="card"><div class="card-header"><h3 class="card-title">Accès</h3></div><div class="card-body"><ul class="ds-muted" style="margin:0;padding-left:18px;line-height:1.7;"><li>Espace réservé aux comptes administrateurs autorisés.</li><li>Contrôles serveur : authentification, rôle, MFA selon configuration.</li><li>Sessions : déconnexion disponible ; expiration gérée côté authentification.</li></ul></div></div>
+              <div class="card"><div class="card-header"><h3 class="card-title">Accès</h3></div><div class="card-body"><ul class="ds-muted" style="margin:0;padding-left:18px;line-height:1.7;"><li>Espace réservé aux comptes administrateurs autorisés.</li><li>Contrôles d’accès : identifiants, rôle administrateur et vérification en deux étapes.</li><li>Sessions : déconnexion disponible ; expiration gérée côté authentification.</li></ul></div></div>
               <div class="card"><div class="card-header"><h3 class="card-title">Initialisation des administrateurs</h3></div><div class="card-body"><p class="ds-muted">Procédure sécurisée (sans mot de passe dans le code) : voir <code>docs/ADMINISTRATION.md</code>. Aucun troisième administrateur ne doit être créé.</p></div></div>
               <div class="card"><div class="card-header"><h3 class="card-title">Modules métier</h3></div><div class="card-body"><div class="placeholder-panel"><strong>Hors périmètre de cette phase.</strong><br>Les opérations métier supplémentaires non demandées ne sont pas développées ; seules la structure, les vues et les accès sont mis en place.</div></div></div>
             </div>

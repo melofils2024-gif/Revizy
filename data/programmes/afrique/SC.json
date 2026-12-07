@@ -1,0 +1,17 @@
+{
+  "pays": "SC",
+  "nom": "Seychelles",
+  "source_officielle": "Ministry of Education Seychelles - National Curriculum",
+  "url_source": "https://edu.gov.sc/curriculum/",
+  "annee_programme": "",
+  "verifie": false,
+  "niveaux": {
+    "brevet": {
+      "matieres": {}
+    },
+    "bac": {
+      "series": {}
+    }
+  },
+  "notes": "Curriculum frameworks/documents en ligne. Mapper vers niveaux Revisy."
+}

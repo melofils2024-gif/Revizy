@@ -1,0 +1,17 @@
+{
+  "pays": "TZ",
+  "nom": "Tanzanie",
+  "source_officielle": "Tanzania Institute of Education (TIE)",
+  "url_source": "https://www.tie.go.tz/publications/syllabus-for-lower-secondary-academics",
+  "annee_programme": "",
+  "verifie": false,
+  "niveaux": {
+    "brevet": {
+      "matieres": {}
+    },
+    "bac": {
+      "series": {}
+    }
+  },
+  "notes": "Syllabi officiels O-Level/A-Level disponibles. Mapper vers brevet/bac Revisy."
+}

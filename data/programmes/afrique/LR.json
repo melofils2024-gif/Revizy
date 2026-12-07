@@ -1,0 +1,17 @@
+{
+  "pays": "LR",
+  "nom": "Libéria",
+  "source_officielle": "Ministry of Education (Liberia) - à confirmer",
+  "url_source": "",
+  "annee_programme": "",
+  "verifie": false,
+  "niveaux": {
+    "brevet": {
+      "matieres": {}
+    },
+    "bac": {
+      "series": {}
+    }
+  },
+  "notes": "Curriculum secondaire/WAEC à sourcer officiellement."
+}

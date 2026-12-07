@@ -1,0 +1,17 @@
+{
+  "pays": "GN",
+  "nom": "Guinée",
+  "source_officielle": "Ministère de l'Enseignement Pré-Universitaire et de l'Alphabétisation (Guinée)",
+  "url_source": "https://www.ibe.unesco.org/sites/default/files/medias/fichiers/2023/10/COC%20R%C3%A9publique%20de%20Guin%C3%A9e%20Version%2028%2009%2023%20V3_0.pdf",
+  "annee_programme": "2023",
+  "verifie": false,
+  "niveaux": {
+    "brevet": {
+      "matieres": {}
+    },
+    "bac": {
+      "series": {}
+    }
+  },
+  "notes": "Cadre d'orientation curriculaire disponible; extraire programmes détaillés par matière/série."
+}

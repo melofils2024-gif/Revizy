@@ -1,0 +1,17 @@
+{
+  "pays": "NE",
+  "nom": "Niger",
+  "source_officielle": "Ministère des Enseignements Secondaires (Niger) - Programmes de l'enseignement secondaire général",
+  "url_source": "https://ressources.dela.education.gouv.ne/Ressources/Fran%C3%A7ais/2_Coll%C3%A8ge/Programmes%20de%20l%27enseignement/NOUVEA~1.PDF",
+  "annee_programme": "2016+",
+  "verifie": false,
+  "niveaux": {
+    "brevet": {
+      "matieres": {}
+    },
+    "bac": {
+      "series": {}
+    }
+  },
+  "notes": "Programmes détaillés disponibles (PDF officiel). Extraire séquences par matière/niveau/série."
+}

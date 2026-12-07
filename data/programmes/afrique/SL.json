@@ -1,0 +1,17 @@
+{
+  "pays": "SL",
+  "nom": "Sierra Leone",
+  "source_officielle": "Ministry of Basic and Senior Secondary Education (Sierra Leone) - à confirmer",
+  "url_source": "",
+  "annee_programme": "",
+  "verifie": false,
+  "niveaux": {
+    "brevet": {
+      "matieres": {}
+    },
+    "bac": {
+      "series": {}
+    }
+  },
+  "notes": "Curriculum BECE/WASSCE à sourcer officiellement."
+}

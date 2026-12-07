@@ -1,0 +1,17 @@
+{
+  "pays": "MZ",
+  "nom": "Mozambique",
+  "source_officielle": "Ministério da Educação (Mozambique) - à confirmer",
+  "url_source": "",
+  "annee_programme": "",
+  "verifie": false,
+  "niveaux": {
+    "brevet": {
+      "matieres": {}
+    },
+    "bac": {
+      "series": {}
+    }
+  },
+  "notes": "Programmes secondaires à sourcer officiellement (portugais)."
+}

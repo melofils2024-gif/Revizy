@@ -1,0 +1,171 @@
+{
+  "pays": "BJ",
+  "nom": "Bénin",
+  "source_officielle": "Ministère des Enseignements Secondaire, Technique et de la Formation Professionnelle (MESTFP) / INIFRCF — programmes d'études réels",
+  "url_source": "https://www.enseignementsecondaire.gouv.bj/",
+  "annee_programme": "2020-2025 (versions révisées selon les matières)",
+  "verifie": false,
+  "niveaux": {
+    "brevet": {
+      "matieres": {
+        "Mathématiques": {
+          "sequences": [
+            "Situation d'apprentissage 1 : Triangles",
+            "Situation d'apprentissage 2 : Configurations de l'espace",
+            "Situation d'apprentissage 3 : Calcul littéral",
+            "Situation d'apprentissage 4 : Organisation des données"
+          ],
+          "source_url": "https://fr.scribd.com/document/1061195896/Programme-3eMaths-vf-sept21-gsmaths",
+          "note": "Programme d'etudes de mathematiques classe de 3e (MESTFP/INIFRCF, version révisée). Situations d'apprentissage."
+        },
+        "Français": {
+          "sequences": [
+            "Situation d'apprentissage 1 : Lire / Ecrire un texte explicatif",
+            "Situation d'apprentissage 2 : Lire et rédiger un article de journal",
+            "Situation d'apprentissage 3 : Lire et rédiger un texte argumentatif",
+            "Situation d'apprentissage 4 : Lire et rédiger un dialogue argumentatif",
+            "Situation d'apprentissage 5 : Le texte narratif",
+            "Situation d'apprentissage 6 : Le texte descriptif",
+            "Situation d'apprentissage 7 : Le texte injonctif",
+            "Situation d'apprentissage 8 : Lire l'image",
+            "Situation d'apprentissage 9 : Lire / etudier la premiere œuvre au programme",
+            "Situation d'apprentissage 10 : Lire / etudier la deuxieme œuvre au programme",
+            "Situation d'apprentissage 11 : Lire / etudier la troisieme œuvre au programme"
+          ],
+          "source_url": "https://fr.scribd.com/document/899486538/OK-Francais-Programme-3e-Version-relue-Certifie",
+          "note": "Programme d'etudes de francais classe de 3e version relee octobre 2020 (MESTFP/INIFRCF)."
+        },
+        "Anglais": {
+          "sequences": [
+            "SA N°1 : Youth Problems",
+            "SA N°2 : Food and Health",
+            "SA N°3 : Natural Disasters",
+            "SA N°4 : Tradition and Culture"
+          ],
+          "source_url": "https://fr.scribd.com/document/814362393/Programme-modifie-1",
+          "note": "Programme d'etudes d'anglais classe de 3e reaménagé (MESTFP/INIFRCF, rapport DIP 02 Août 2019)."
+        },
+        "SVT": {
+          "sequences": [
+            "SA N°1 : L'échange de matières et d'énergie entre l'organisme et le milieu extérieur",
+            "SA N°2 : La commande nerveuse et les réactions comportementales de l'homme",
+            "SA N°3 : La reproduction humaine",
+            "SA N°4 : Les réactions immunitaires et les moyens de lutte contre les agressions"
+          ],
+          "source_url": "https://fr.scribd.com/document/589887360/PROG-SVT-3eme-RELU",
+          "note": "Programme d'etudes SVT classe de 3e (Bénin, version révisée 2016)."
+        },
+        "Physique-Chimie-Technologie": {
+          "sequences": [
+            "SA N°1 : Équilibre d'un solide et transfert d'énergie",
+            "SA N°2 : Quelques réactions chimiques dans les solutions",
+            "SA N°3 : L'énergie électrique, un besoin indispensable",
+            "SA N°4 : Fabrication d'un détecteur",
+            "SA N°5 : Combustion complète de quelques hydrocarbures",
+            "SA N°6 : L'optique au service de l'homme"
+          ],
+          "source_url": "https://fr.scribd.com/document/628964169/guide-3c3a8me-rc3a9visc3a9-relu-aoc3bbt-2016",
+          "note": "Guide du programme PCT classe de 3e (MESTFP, août 2016)."
+        },
+        "Histoire-Géographie": {
+          "sequences": [
+            "SA_1 : Méthodes et moyens d'étude en Histoire Africaine",
+            "SA_2 : Méthodes et moyens d'étude en Géographie",
+            "SA_3 : La civilisation égyptienne et ses rapports avec le reste de l'Afrique",
+            "SA_4 : L'Homme face à ses besoins en eau",
+            "SA_5 : Les problèmes de l'énergie dans le monde : réalisation documentaire"
+          ],
+          "source_url": "https://fr.scribd.com/document/919549221/Programme-d-Etude-HG-Actualise",
+          "note": "Programme d'etudes Histoire-Géographie 6e à 3e (Bénin)."
+        }
+      }
+    },
+    "bac": {
+      "series": {
+        "C": {
+          "matieres": {
+            "Mathématiques": {
+              "sequences": [
+                "Géométrie du plan",
+                "Géométrie de l'espace",
+                "Transformations du plan",
+                "Calculs algébriques",
+                "Fonctions",
+                "Modélisation d'un phénomène aléatoire",
+                "Organisation et traitement des données",
+                "Arithmétique"
+              ],
+              "source_url": "https://fr.scribd.com/document/624950964/PE-TC-50P-2020",
+              "note": "Programme d'etudes mathematiques terminale C (MESTFP/INIFRCF, 2020)."
+            },
+            "Physique-Chimie": {
+              "sequences": [
+                "Mouvements dans les champs E et B uniformes et champ de gravitation",
+                "Cinétique chimique : Vitesse de réaction et facteurs cinétiques",
+                "Équilibres acido-basiques, pH-métrie, solutions tampons et dosages",
+                "Systèmes oscillants mécaniques et phénomène de résonance",
+                "Circuits RLC et oscillations électriques libres ou forcées",
+                "Fonctions organiques oxygénées : Alcools, composés carbonylés et acides",
+                "Estérification, saponification, polymères et composés azotés",
+                "Propagation des ondes mécaniques et diffraction",
+                "Optique ondulatoire : Interférences lumineuses et dispersion",
+                "Noyaux atomiques, radioactivité et réactions nucléaires",
+                "Niveaux d'énergie de l'atome, spectres et effet photoélectrique"
+              ],
+              "source_url": "https://theses.hal.science/tel-01010548v1/file/pogrammeAPC%40commentairesAPC.pdf",
+              "note": "Programme d'etudes PCT terminale D (version révisée, HAL) — utilisé comme programme commun aux C et D."
+            },
+            "SVT": {
+              "sequences": [
+                "Génétique",
+                "Reproduction sexuée chez les êtres vivants",
+                "Relations de l'homme avec son milieu",
+                "Homeostasie"
+              ],
+              "source_url": "https://fr.scribd.com/document/806671899/Programme-SVT-Terminale-D",
+              "note": "Programme d'etudes SVT terminale D (Bénin, version 2024)."
+            }
+          }
+        },
+        "D": {
+          "matieres": {
+            "Mathématiques": {
+              "sequences": [
+                "Situation d'apprentissage 3"
+              ],
+              "source_url": "https://fr.scribd.com/document/738093389/Programme-terminale-D",
+              "note": "Programme d'etudes mathematiques terminale D."
+            },
+            "Physique-Chimie": {
+              "sequences": [
+                "Mouvements dans les champs E et B uniformes et champ de gravitation",
+                "Cinétique chimique : Vitesse de réaction et facteurs cinétiques",
+                "Équilibres acido-basiques, pH-métrie, solutions tampons et dosages",
+                "Systèmes oscillants mécaniques et phénomène de résonance",
+                "Circuits RLC et oscillations électriques libres ou forcées",
+                "Fonctions organiques oxygénées : Alcools, composés carbonylés et acides",
+                "Estérification, saponification, polymères et composés azotés",
+                "Propagation des ondes mécaniques et diffraction",
+                "Optique ondulatoire : Interférences lumineuses et dispersion",
+                "Noyaux atomiques, radioactivité et réactions nucléaires",
+                "Niveaux d'énergie de l'atome, spectres et effet photoélectrique"
+              ],
+              "source_url": "https://theses.hal.science/tel-01010548v1/file/pogrammeAPC%40commentairesAPC.pdf",
+              "note": "Programme d'etudes PCT terminale D (version révisée, HAL)."
+            },
+            "SVT": {
+              "sequences": [
+                "Génétique",
+                "Reproduction sexuée chez les êtres vivants",
+                "Relations de l'homme avec son milieu",
+                "Homeostasie"
+              ],
+              "source_url": "https://fr.scribd.com/document/806671899/Programme-SVT-Terminale-D",
+              "note": "Programme d'etudes SVT terminale D (Bénin, version 2024)."
+            }
+          }
+        }
+      }
+    }
+  }
+}

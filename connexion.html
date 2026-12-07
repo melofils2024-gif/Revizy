@@ -6,6 +6,7 @@
   <title>Connexion — Revisy</title>
   <meta name="robots" content="noindex, nofollow">
   <link rel="stylesheet" href="/css/design-system.css">
+  <link rel="stylesheet" href="/css/emotion.css">
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="/config.js"></script>
   <style>
@@ -39,13 +40,14 @@
   </style>
 </head>
 <body class="space-client">
+  <div class="emo-blobs" aria-hidden="true"><span></span><span></span><span></span></div>
   <div class="auth-wrap">
     <a class="btn btn-ghost back" href="/">← Retour au site</a>
     <div class="auth-card">
       <div class="auth-head">
         <div class="brand"><span class="brand-mark">R</span> Revisy</div>
         <h1 id="authTitle" style="margin:0 0 6px;font-size:1.5rem;">Connexion</h1>
-        <p id="authSubtitle" class="muted" style="margin:0;">Accédez à votre compte ou créez-en un nouveau.</p>
+        <p id="authSubtitle" class="muted" style="margin:0;">Content de te revoir 👋 Ton espace t’attend.</p>
       </div>
       <div class="tabs" role="tablist">
         <button type="button" class="tab active" id="tab-login" data-mode="login">Connexion</button>
@@ -134,6 +136,7 @@
 
       </div>
     </div>
+    <p class="emo-reassurance">💛 Chaque révision compte. Prends ton temps — on est là pour t’aider à réussir.</p>
     <p class="muted" style="text-align:center;margin-top:14px;font-size:.85rem;">Vos données sont protégées conformément à notre politique de confidentialité.</p>
   </div>
 

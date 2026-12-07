@@ -1,0 +1,17 @@
+{
+  "pays": "TD",
+  "nom": "Tchad",
+  "source_officielle": "Ministère de l'Éducation nationale (Tchad) - à confirmer",
+  "url_source": "",
+  "annee_programme": "",
+  "verifie": false,
+  "niveaux": {
+    "brevet": {
+      "matieres": {}
+    },
+    "bac": {
+      "series": {}
+    }
+  },
+  "notes": "Programmes BEPC/BAC à sourcer officiellement."
+}

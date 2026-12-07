@@ -1,0 +1,17 @@
+{
+  "pays": "MA",
+  "nom": "Maroc",
+  "source_officielle": "Ministère de l'Éducation nationale du Maroc - Orientations pédagogiques/programmes",
+  "url_source": "https://moutamadris.ma/wp-content/uploads/2024/02/Progra_adapte_Lycee.pdf",
+  "annee_programme": "2024 (adapté)",
+  "verifie": false,
+  "niveaux": {
+    "brevet": {
+      "matieres": {}
+    },
+    "bac": {
+      "series": {}
+    }
+  },
+  "notes": "Programmes collège/lycée disponibles (orientations pédagogiques). Mapper vers niveaux Revisy."
+}

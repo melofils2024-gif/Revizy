@@ -1,0 +1,893 @@
+{
+  "pays": "CI",
+  "nom": "Côte d'Ivoire",
+  "source_officielle": "Direction de la Pédagogie et de la Formation Continue (DPFC) - Programmes éducatifs secondaires",
+  "url_source": "https://dpfc-ci.net/documents/programmes-educatifs-et-guides-dexecution/programmes-educatifs-et-guides-dexecution-du-secondaire/",
+  "annee_programme": "2023-2024/2024-2025 (selon matière)",
+  "verifie": false,
+  "perimetre": "3e et Terminale uniquement (demande utilisateur)",
+  "niveaux": {
+    "brevet": {
+      "matieres": {
+        "Mathématiques": {
+          "sequences": [
+            "Calcul littéral",
+            "Racines carrées",
+            "Calcul numérique",
+            "Équations et inéquations du premier degré dans ℝ",
+            "Équations et inéquations du premier degré dans ℝxℝ",
+            "Applications affines",
+            "Statistique",
+            "Triangle rectangle",
+            "Propriétés de Thalès dans un triangle",
+            "Angles inscrits",
+            "Vecteurs",
+            "Coordonnées d'un vecteur",
+            "Équations de droites",
+            "Positions relatives d'une droite et d'un cercle",
+            "Pyramides et cônes",
+            "Sections planes de solides"
+          ],
+          "source_url": "https://dpfc-ci.net/dpfc/programmes/maths/04.%20Prog%20%C3%89duct%20MATHS%203e%20CND%200923.pdf"
+        },
+        "Physique-Chimie": {
+          "sequences": [
+            "Les lentilles",
+            "Les défauts de l’œil et leurs corrections",
+            "Masse et poids d’un corps",
+            "Les forces",
+            "Équilibre d’un solide soumis à deux forces",
+            "Travail et puissance mécaniques",
+            "Énergie mécanique",
+            "Puissance et énergie électriques",
+            "Le conducteur ohmique",
+            "Électrolyse et synthèse de l'eau",
+            "Les alcanes"
+          ],
+          "source_url": "https://dpfc-ci.net/wp-content/uploads//dpfc_fichiers/Programmes/prg_secondaire/Physique_Chimie/PHYSIQUE-CHIMIE_3eme.pdf",
+          "note": "Séquences extraites du programme DPFC 3e (pdf). À vérifier."
+        },
+        "SVT": {
+          "sequences": [
+            "Les aliments et l'Homme",
+            "La digestion des aliments",
+            "Le sang",
+            "La transfusion sanguine",
+            "La circulation sanguine",
+            "Les grossesses précoces et les moyens de prévention",
+            "L'infection au VIH",
+            "Les caractéristiques d'un sol",
+            "Les relations sols-plantes",
+            "La dégradation des sols",
+            "La protection et l'amélioration des sols"
+          ],
+          "source_url": "https://dpfc-ci.net/wp-content/uploads//dpfc_fichiers/Programmes/prg_secondaire/SVT/SVT_3eme.pdf",
+          "note": "Séquences extraites du programme DPFC 3e (pdf). À vérifier."
+        },
+        "Français": {
+          "sequences": [
+            "Œuvre intégrale",
+            "Le résumé du texte argumentatif",
+            "La communication",
+            "La pronominalisation",
+            "L’adverbe et le groupe adverbial",
+            "L’infinitif et le participe",
+            "L’expression des circonstances",
+            "Le dialogue oral",
+            "L’exposé oral",
+            "Le débat",
+            "Le texte argumentatif",
+            "Le texte argumentatif I",
+            "L’article de journal",
+            "L’article de journal I",
+            "Le texte argumentatif II",
+            "L’article de journal II",
+            "Le Groupe Nominal : la pronominalisation",
+            "Le verbe : L’infinitif et le participe",
+            "La coordination",
+            "L’expression des circonstances dans la phrase simple / complexe",
+            "Orthographe lexicale",
+            "Orthographe grammaticale",
+            "La coordination -Compte rendu",
+            "Compte rendu"
+          ],
+          "source_url": "https://dpfc-ci.net/wp-content/uploads/dpfc_fichiers/Programmes/prg_secondaire/Fran/PROGRAMME%20EDUCATIF%203e%20VALIDE.pdf",
+          "note": "Extraction auto pdftotext - à vérifier."
+        },
+        "Histoire-Géographie": {
+          "sequences": [
+            "L’EVOLUTION SOCIOPOLITIQUE DE LA CÔTE D’IVOIRE ET DE L’AFRIQUE DU XIXème",
+            "LE MOUVEMENT IMPERIALISTE ET LA COLONISATION EN CÔTE D’IVOIRE",
+            "L’ACCESSION DE LA CÔTE D’IVOIRE A L’INDEPENDANCE",
+            "LES CAUSES, CARACTERES ET CONSEQUENCES DE LA DEUXIEME GUERRE MONDIALE",
+            "L’ORGANISATION DES NATIONS UNIES(ONU)",
+            "L’UNION AFRICAINE (UA)",
+            "LES CAUSES, CARACTERES ET CONSEQUENCES DE LA SECONDE GUERRE MONDIALE",
+            "ETUDE ECONOMIQUE DE LA CÔTE D’IVOIRE",
+            "LES SECTEURS D’ACTIVITES ECONOMIQUES DE LA CÔTE D’IVOIRE",
+            "LES PROBLEMES DE DEVELOPPEMENT ECONOMIQUE DE LA CÔTE D’IVOIRE",
+            "L’AFRIQUE FACE A LA MONDIALISATION",
+            "ETUDE ECONOMIQUE DE L’AFRIQUE",
+            "LA PLACE DE L’AFRIQUE DANS LA MONDIALISATION",
+            "L’AFRIQUE",
+            "LES PROBLEMES DU DEVELOPPEMENT ECONOMIQUE DE LA CÔTE D’IVOIRE"
+          ],
+          "source_url": "https://dpfc-ci.net/wp-content/uploads//dpfc_fichiers/Programmes/prg_secondaire/Histoire_Geographie/HISTGEO_3eme.pdf",
+          "note": "Extraction auto pdftotext - à vérifier."
+        },
+        "Anglais": {
+          "sequences": [
+            "LA VIE A L’ECOLE (Life at school)",
+            "Souvenirs de vacances (My last holidays)",
+            "Souvenirs d’école (School memories)",
+            "Le travail à l’école (Work at school)",
+            "LA FEMME AU TRAVAIL (Women at work)",
+            "La femme rurale (Rural women)",
+            "Droits et devoirs de la femme (Women’s rights and duties)",
+            "La jeune fille à l’école (Girls at school)",
+            "LES VOYAGES (Travelling)",
+            "Les moyens de transport (Means of transport)",
+            "A l’aéroport (At the airport)",
+            "Tourisme (Tourism)",
+            "LA MODE (Fashion)",
+            "Vêtements modernes et vêtements traditionnels (Modern and traditional clothes)",
+            "Défilé de mode (Fashion show)",
+            "Produits cosmétiques (Cosmetics)",
+            "AU VILLAGE OU A LA VILLE ? (City or village ?)",
+            "A la ville (City life)",
+            "Au village (Village life)",
+            "Exode rural (Rural exodus)",
+            "LES DROITS HUMAINS (Human rights)",
+            "Les droits du citoyen (My rights)",
+            "Les devoirs du citoyen (My duties)",
+            "La tolérance (Tolerance)",
+            "HYGIENE ET SANTE (Hygiene and health)",
+            "Les maladies endémiques (Endemic diseases)",
+            "L’hygiène à l’école (Hygiene at school)",
+            "Le VIH/SIDA (HIV/AIDS)",
+            "LES TECHNOLOGIES DE L’INFORMATION ET DE LA COMMUNICATION TICs",
+            "L’ordinateur (The computer)",
+            "Le téléphone (The telephone)",
+            "L’Internet (The Internet)"
+          ],
+          "source_url": "https://dpfc-ci.net/wp-content/uploads//dpfc_fichiers/Programmes/prg_secondaire/Anglais/ANGLAIS_3eme.pdf",
+          "note": "Extraction auto pdftotext - à vérifier."
+        },
+        "EDHC": {
+          "sequences": [
+            "La promotion des Droits de l’Homme et du Droit International Humanitaire.(D.I.H.)",
+            "Les devoirs de parents et l’épanouissement de l’enfant",
+            "Les instruments et les mécanismes juridiques de protection contre les violences",
+            "Les comportements du citoyen et la démocratie",
+            "Le vote et la participation du citoyen à la vie de la Nation",
+            "L’impôt et le développement de la nation",
+            "La cohésion en famille et dans la communauté",
+            "Le projet d’entreprise et l’insertion sociale",
+            "Les alliances entre les peuples Mandé et les peuples Gour et la cohésion sociale",
+            "Les comportements de l’adolescent dans son milieu",
+            "Les bienfaits du dépistage du VIH et la gestion de la vie",
+            "La dégradation de l’environnement et les mesures de protection",
+            "La gestion rationnelle de l’eau et la sauvegarde de la paix sociale",
+            "L’impôt et le développement du pays",
+            "L’utilisation rationnelle des biens publics et le bien-être de la communauté",
+            "Les alliances entre les peuples GOUR et les peuples Mandé et la cohésion sociale"
+          ],
+          "source_url": "https://dpfc-ci.net/wp-content/uploads//dpfc_fichiers/Programmes/prg_secondaire/EDHC/EDHC_3eme.pdf",
+          "note": "Extraction auto pdftotext - à vérifier."
+        },
+        "Espagnol": {
+          "sequences": [
+            "Activités de compréhension orale",
+            "La découverte du monde hispanique",
+            "Activités d’expression orale",
+            "La présentation des civilités",
+            "Activités d’expression écrite",
+            "L’échange d’information",
+            "Activités de compréhension écrite",
+            "L’expression d’opinion",
+            "L’expression des goûts et des préférences",
+            "L’expression des sentiments",
+            "Activités de compréhension écrite/orale",
+            "L’expression de l’ordre",
+            "ACTIVITES : Activités d’expression orale"
+          ],
+          "source_url": "https://dpfc-ci.net/wp-content/uploads//dpfc_fichiers/Programmes/prg_secondaire/Espagnol/ESPAGNOL_3eme.pdf",
+          "note": "Extraction auto pdftotext - à vérifier."
+        },
+        "Allemand": {
+          "sequences": [
+            "Le voyage"
+          ],
+          "source_url": "https://dpfc-ci.net/wp-content/uploads//dpfc_fichiers/Programmes/prg_secondaire/Allemand/ALLEMAND_3eme.pdf",
+          "note": "Extraction auto pdftotext - à vérifier."
+        },
+        "Arts Plastiques": {
+          "sequences": [
+            "Recherche de la beauté",
+            "SCARIFICATION - Le rôle socioculturel",
+            "L’importance de l’eau",
+            "REALISATION D’IMAGES FIXES ET D’IMAGES SEQUENTIELLES",
+            "IMAGES SEQUENTIELLES",
+            "RELATION TEXTE/IMAGE",
+            "CONCEPTION D’UN DEPLIANT",
+            "BEAUTE CORPORELLE ET SCARIFICATION",
+            "EQUIPEMENTS SOCIOCULTURELS",
+            "GESTION ET PROTECTION DE L’EAU",
+            "PROMOTION DE L’ART DE L’AFRIQUE MODERNE ET DE L’ARTISANAT D’ART",
+            "ARTISANAT D’ART",
+            "ART NEGRE ET CUBISME",
+            "CREATION PLASTIQUE DE L’AFRIQUE MODERNE",
+            "ART ABSTRAIT"
+          ],
+          "source_url": "https://dpfc-ci.net/wp-content/uploads/dpfc_fichiers/Programmes/prg_secondaire/Arts_Plastiques/ARTS_PLASTIQUES_3eme.pdf",
+          "note": "Extraction auto pdftotext - à vérifier."
+        },
+        "Education Musicale": {
+          "sequences": [
+            "MUSIQUE SACREE, MUSIQUE INITIATIQUE et la PRESERVATION DES VALEURS",
+            "La musique des masques Wè, Dan, Gouro et la préservation des valeurs traditionnelles",
+            "LA MUSIQUE DES FETES DE GENERATIONS OU INITIATIQUES ET LA PRESERVATION",
+            "LA MUSIQUE DES « KOMIANS » ET LA PRESERVATION DES VALEURS",
+            "ETUDE DE TONALITES MINEURES, DES FIGURES DE SILENCE ET DES FORMULES",
+            "LA TONALITE DE LA m",
+            "LA TONALITE DE Mi m",
+            "LA TONALITE DE RE m",
+            "DEMI -SOUPIR – CROCHE",
+            "QUATRE DOUBLE – CROCHE",
+            "ETUDE DE CHANSONS",
+            "CHANSON EN RELATION AVEC L’IMPÔT : Rôle et importance de l’impôt",
+            "CHANSON EN RELATION AVEC LE DIH : les mines anti personnelles",
+            "CHANSON AU CHOIX DE L’ENSEIGNANT",
+            "Civ. Fis. Rôle et importance",
+            "Les quatre doubles croches"
+          ],
+          "source_url": "https://dpfc-ci.net/wp-content/uploads//dpfc_fichiers/Programmes/prg_secondaire/Education_Musicale/EDUCATION_MUSICALE_3eme.pdf",
+          "note": "Extraction auto pdftotext - à vérifier."
+        },
+        "EPS": {
+          "sequences": [
+            "Produire des enchainements d’actions variés, cohérents",
+            "Réaliser des sauts",
+            "Exécuter des projections d’engin le plus loin possible",
+            "Jouer un rôle dans la pratique d’un sport collectif de petit terrain",
+            "Jouer un rôle dans la pratique d’un sport collectif de grand terrain",
+            "Produire des enchainements d’actions variés et cohérents pour renforcer sa coordination",
+            "Exécuter des techniques de projection et de contrôle pour renforcer sa coordination motrice",
+            "Réaliser des sauts pour renforcer ses capacités de détente",
+            "Exécuter des projections d’engin le plus loin possible pour renforcer sa force et sa vitesse",
+            "Jouer un rôle dans la pratique d’un sport collectif de petit terrain pour renforcer en soi",
+            "Jouer un rôle dans la pratique d’un sport collectif de grand terrain pour renforcer en soi"
+          ],
+          "source_url": "https://dpfc-ci.net/wp-content/uploads//dpfc_fichiers/Programmes/prg_secondaire/EPS/EPS_3eme.pdf",
+          "note": "Extraction auto pdftotext - à vérifier."
+        }
+      }
+    },
+    "bac": {
+      "series": {
+        "A1": {
+          "matieres": {
+            "Mathématiques": {
+              "sequences": [
+                "Étude de fonctions polynômes et de fonctions rationnelles",
+                "Probabilité et variable aléatoire",
+                "Primitives et calcul intégral",
+                "Fonction logarithme népérien",
+                "Fonction exponentielle népérienne",
+                "Suites numériques",
+                "Statistique à deux variables"
+              ],
+              "source_url": "https://dpfc-ci.net/dpfc/programmes/maths/11.%20Prog%20%C3%89duct%20MATHS%20TA1%20CND%200923.pdf"
+            },
+            "Français": {
+              "sequences": [
+                "Étude d’une œuvre intégrale",
+                "L’énonciation",
+                "Les outils de l’argumentation",
+                "La sémantique",
+                "La focalisation",
+                "Les tonalités littéraires",
+                "Les valeurs des temps verbaux",
+                "Questions + Résumé +",
+                "Les figures de style ou de rhétorique",
+                "Le rythme dans le texte poétique et dans la prose",
+                "Préparation à l’Oral du Baccalauréat",
+                "RESUME DU TEXTE ARGUMENTATIF",
+                "LE COMMENTAIRE COMPOSE",
+                "La Dissertation littéraire"
+              ],
+              "source_url": "https://dpfc-ci.net/wp-content/uploads/dpfc_fichiers/Programmes/prg_secondaire/Fran/PROGRAMME%20EDUCATIF%20TERMINALE%20VALIDE.pdf",
+              "note": "Extraction auto pdftotext - à vérifier."
+            },
+            "Philosophie": {
+              "sequences": [
+                "Les méthodologies",
+                "La dissertation philosophique",
+                "Le commentaire de texte philosophique",
+                "Les conditions de la liberté",
+                "La connaissance de l’homme",
+                "La vie en société",
+                "Dieu et la religion",
+                "Les conditions du bonheur",
+                "L’histoire de l’humanité",
+                "La valeur de la philosophie",
+                "Progrès et bonheur",
+                "Les conditions d’élaboration de la vérité",
+                "Langage et vérité",
+                "La connaissance scientifique",
+                "Le progrès et le bonheur"
+              ],
+              "source_url": "https://dpfc-ci.net/wp-content/uploads//dpfc_fichiers/2018-2019/programmes_guides/Philosophie/PROGR_ED_Philo_2018-2019_TLE_A1_A2_APC.pdf",
+              "note": "Extraction auto pdftotext - à vérifier."
+            },
+            "Histoire-Géographie": {
+              "sequences": [
+                "LES RELATIONS INTERNATIONALES DE 1945 A NOS JOURS",
+                "L’ONU",
+                "L’ère de la bipolarisation de 1947 à 1991",
+                "De la fin de la guerre froide vers un monde multipolaire",
+                "La montée des nationalismes en Afrique",
+                "L’accession de la Côte d’Ivoire à l’indépendance",
+                "L’accession de l’Algérie à l’indépendance",
+                "L’Union Africaine",
+                "CROYANCES ET VALEURS DANS LE MONDE D’AUJOURD’HUI",
+                "Croyance et valeurs dominantes dans le monde occidental",
+                "Les mutations contemporaines de la civilisation négro-africaine",
+                "HORAIRE",
+                "Croyances et valeurs",
+                "LES RELATIONS INTERNATIONALES DE 1945 A JOURS",
+                "LES CROYANCES ET VALEURS DANS LE MONDE D’AUJOURD’HUI",
+                "Croyances et Valeurs dans le monde occidental",
+                "LA CÔTE D’IVOIRE : ETUDE ECONOMIQUE",
+                "Les fondements du développement économique de la Côte d’Ivoire",
+                "Les secteurs d’activités économiques de la Côte d’Ivoire",
+                "Les problèmes de développement économique de la Côte d’Ivoire",
+                "LA FRANCE : UNE PUISSANCE EUROPEENNE ET MONDIALE",
+                "Les fondements de l’économie de la France",
+                "La France : une économie dominée par le tertiaire",
+                "LA COREE DU SUD : UN EXEMPLE DE PAYS EMERGENT",
+                "Les fondements du développement économique de la Corée du sud",
+                "La Corée du Sud : une puissance économique émergente",
+                "REGROUPEMENT ET COOPERATION ECONOMIQUE",
+                "La CEDEAO : une organisation régionale à caractère économique",
+                "Les relations UE/ACP : un exemple de coopération nord-sud"
+              ],
+              "source_url": "https://dpfc-ci.net/wp-content/uploads//dpfc_fichiers/2018-2019/programmes_guides/HisToire_Geographie/PROGR_ED_HG_2018-2019_TLE_APC.pdf",
+              "note": "Extraction auto pdftotext - à vérifier."
+            },
+            "Anglais": {
+              "sequences": [
+                "UNITE 1: LIFESTYLE: MOVING WITH THE TIMES",
+                "UNITE 2: FREEDOM AND CIVIL RIGHTS",
+                "UNITE 3: DEVELOPMENT ISSUES",
+                "UNITE 4: WHAT THE FUTURE HOLDS",
+                "UNITE 5: MANAGING RESOURCES",
+                "UNITE 6: CONTEMPORARY AFRICA",
+                "UNITE 7: INTERNATIONAL ISSUES",
+                "UNITE 8: CULTURAL DIFFERENCES",
+                "UNITE 9: JUSTICE",
+                "UNITE 10: DEMOGRAPHY"
+              ],
+              "source_url": "https://dpfc-ci.net/wp-content/uploads/dpfc_fichiers/Programmes/prg_secondaire/Anglais/ANGLAIS_PROGRAMME_EDUCATIF_TERMINALE.pdf",
+              "note": "Extraction auto pdftotext - à vérifier."
+            },
+            "Espagnol": {
+              "sequences": [
+                "Activités de compréhension orale",
+                "La connaissance des réalités du monde hispanique",
+                "Activités d’expression orale",
+                "L’échange d’information",
+                "Activités de compréhension écrite",
+                "L’expression d’opinion",
+                "Activités d’expression écrite",
+                "L’expression des états d’âme",
+                "L’expression de l’ordre",
+                "Activités d’expression orale ou écrite",
+                "La technique d’expression orale ou écrite",
+                "La connaissance des réalités du monde",
+                "ACTIVITES : Compréhension orale"
+              ],
+              "source_url": "https://dpfc-ci.net/wp-content/uploads//dpfc_fichiers/2018-2019/programmes_guides/Espagnol/PROGR_ED_ESP_2018-2019_TLE_APC.pdf",
+              "note": "Extraction auto pdftotext - à vérifier."
+            },
+            "Allemand": {
+              "sequences": [
+                "MITMACHEN",
+                "Le subjonctif, le passif, les pronoms",
+                "KEIN PROBLEM",
+                "ALLES ILLUSION"
+              ],
+              "source_url": "https://dpfc-ci.net/wp-content/uploads/dpfc_fichiers/Programmes/prg_secondaire/Allemand/ALLEMAND_PROGRAMME_EDUCATIF_TERMINAL.pdf",
+              "note": "Extraction auto pdftotext - à vérifier."
+            }
+          }
+        },
+        "A2": {
+          "matieres": {
+            "Mathématiques": {
+              "sequences": [
+                "Étude de fonctions polynômes et de fonctions rationnelles",
+                "Probabilité et variable aléatoire",
+                "Primitives et calcul intégral",
+                "Fonction logarithme népérien",
+                "Fonction exponentielle népérienne",
+                "Suites numériques",
+                "Statistique à deux variables"
+              ],
+              "source_url": "https://dpfc-ci.net/dpfc/programmes/maths/12.%20Prog%20%C3%89duct%20MATHS%20TA2%20CND%200923.pdf"
+            },
+            "Français": {
+              "sequences": [
+                "Étude d’une œuvre intégrale",
+                "L’énonciation",
+                "Les outils de l’argumentation",
+                "La sémantique",
+                "La focalisation",
+                "Les tonalités littéraires",
+                "Les valeurs des temps verbaux",
+                "Questions + Résumé +",
+                "Les figures de style ou de rhétorique",
+                "Le rythme dans le texte poétique et dans la prose",
+                "Préparation à l’Oral du Baccalauréat",
+                "RESUME DU TEXTE ARGUMENTATIF",
+                "LE COMMENTAIRE COMPOSE",
+                "La Dissertation littéraire"
+              ],
+              "source_url": "https://dpfc-ci.net/wp-content/uploads/dpfc_fichiers/Programmes/prg_secondaire/Fran/PROGRAMME%20EDUCATIF%20TERMINALE%20VALIDE.pdf",
+              "note": "Extraction auto pdftotext - à vérifier."
+            },
+            "Philosophie": {
+              "sequences": [
+                "Les méthodologies",
+                "La dissertation philosophique",
+                "Le commentaire de texte philosophique",
+                "Les conditions de la liberté",
+                "La connaissance de l’homme",
+                "La vie en société",
+                "Dieu et la religion",
+                "Les conditions du bonheur",
+                "L’histoire de l’humanité",
+                "La valeur de la philosophie",
+                "Progrès et bonheur",
+                "Les conditions d’élaboration de la vérité",
+                "Langage et vérité",
+                "La connaissance scientifique",
+                "Le progrès et le bonheur"
+              ],
+              "source_url": "https://dpfc-ci.net/wp-content/uploads//dpfc_fichiers/2018-2019/programmes_guides/Philosophie/PROGR_ED_Philo_2018-2019_TLE_A1_A2_APC.pdf",
+              "note": "Extraction auto pdftotext - à vérifier."
+            },
+            "Histoire-Géographie": {
+              "sequences": [
+                "LES RELATIONS INTERNATIONALES DE 1945 A NOS JOURS",
+                "L’ONU",
+                "L’ère de la bipolarisation de 1947 à 1991",
+                "De la fin de la guerre froide vers un monde multipolaire",
+                "La montée des nationalismes en Afrique",
+                "L’accession de la Côte d’Ivoire à l’indépendance",
+                "L’accession de l’Algérie à l’indépendance",
+                "L’Union Africaine",
+                "CROYANCES ET VALEURS DANS LE MONDE D’AUJOURD’HUI",
+                "Croyance et valeurs dominantes dans le monde occidental",
+                "Les mutations contemporaines de la civilisation négro-africaine",
+                "HORAIRE",
+                "Croyances et valeurs",
+                "LES RELATIONS INTERNATIONALES DE 1945 A JOURS",
+                "LES CROYANCES ET VALEURS DANS LE MONDE D’AUJOURD’HUI",
+                "Croyances et Valeurs dans le monde occidental",
+                "LA CÔTE D’IVOIRE : ETUDE ECONOMIQUE",
+                "Les fondements du développement économique de la Côte d’Ivoire",
+                "Les secteurs d’activités économiques de la Côte d’Ivoire",
+                "Les problèmes de développement économique de la Côte d’Ivoire",
+                "LA FRANCE : UNE PUISSANCE EUROPEENNE ET MONDIALE",
+                "Les fondements de l’économie de la France",
+                "La France : une économie dominée par le tertiaire",
+                "LA COREE DU SUD : UN EXEMPLE DE PAYS EMERGENT",
+                "Les fondements du développement économique de la Corée du sud",
+                "La Corée du Sud : une puissance économique émergente",
+                "REGROUPEMENT ET COOPERATION ECONOMIQUE",
+                "La CEDEAO : une organisation régionale à caractère économique",
+                "Les relations UE/ACP : un exemple de coopération nord-sud"
+              ],
+              "source_url": "https://dpfc-ci.net/wp-content/uploads//dpfc_fichiers/2018-2019/programmes_guides/HisToire_Geographie/PROGR_ED_HG_2018-2019_TLE_APC.pdf",
+              "note": "Extraction auto pdftotext - à vérifier."
+            },
+            "Anglais": {
+              "sequences": [
+                "UNITE 1: LIFESTYLE: MOVING WITH THE TIMES",
+                "UNITE 2: FREEDOM AND CIVIL RIGHTS",
+                "UNITE 3: DEVELOPMENT ISSUES",
+                "UNITE 4: WHAT THE FUTURE HOLDS",
+                "UNITE 5: MANAGING RESOURCES",
+                "UNITE 6: CONTEMPORARY AFRICA",
+                "UNITE 7: INTERNATIONAL ISSUES",
+                "UNITE 8: CULTURAL DIFFERENCES",
+                "UNITE 9: JUSTICE",
+                "UNITE 10: DEMOGRAPHY"
+              ],
+              "source_url": "https://dpfc-ci.net/wp-content/uploads/dpfc_fichiers/Programmes/prg_secondaire/Anglais/ANGLAIS_PROGRAMME_EDUCATIF_TERMINALE.pdf",
+              "note": "Extraction auto pdftotext - à vérifier."
+            },
+            "Espagnol": {
+              "sequences": [
+                "Activités de compréhension orale",
+                "La connaissance des réalités du monde hispanique",
+                "Activités d’expression orale",
+                "L’échange d’information",
+                "Activités de compréhension écrite",
+                "L’expression d’opinion",
+                "Activités d’expression écrite",
+                "L’expression des états d’âme",
+                "L’expression de l’ordre",
+                "Activités d’expression orale ou écrite",
+                "La technique d’expression orale ou écrite",
+                "La connaissance des réalités du monde",
+                "ACTIVITES : Compréhension orale"
+              ],
+              "source_url": "https://dpfc-ci.net/wp-content/uploads//dpfc_fichiers/2018-2019/programmes_guides/Espagnol/PROGR_ED_ESP_2018-2019_TLE_APC.pdf",
+              "note": "Extraction auto pdftotext - à vérifier."
+            },
+            "Allemand": {
+              "sequences": [
+                "MITMACHEN",
+                "Le subjonctif, le passif, les pronoms",
+                "KEIN PROBLEM",
+                "ALLES ILLUSION"
+              ],
+              "source_url": "https://dpfc-ci.net/wp-content/uploads/dpfc_fichiers/Programmes/prg_secondaire/Allemand/ALLEMAND_PROGRAMME_EDUCATIF_TERMINAL.pdf",
+              "note": "Extraction auto pdftotext - à vérifier."
+            }
+          }
+        },
+        "C": {
+          "matieres": {
+            "Mathématiques": {
+              "sequences": [
+                "Barycentre et lignes de niveaux",
+                "Limites et continuité",
+                "Divisibilité dans ℤ",
+                "Dérivabilité et étude de fonctions",
+                "Géométrie analytique de l’espace",
+                "Dénombrement",
+                "Probabilité conditionnelle et variable aléatoire",
+                "Fonctions logarithmes",
+                "Nombres complexes",
+                "PPCM et PGCD de deux entiers relatifs",
+                "Suites numériques",
+                "Isométries du plan",
+                "Calcul intégral",
+                "Similitudes directes du plan",
+                "Nombres complexes et géométrie du plan",
+                "Statistique à deux variables",
+                "Équations différentielles"
+              ],
+              "source_url": "https://dpfc-ci.net/dpfc/programmes/maths/13.%20Prog%20Educt%20maths%20TC%20CND%200923.pdf"
+            },
+            "Physique-Chimie": {
+              "sequences": [
+                "MÉCANIQUE",
+                "CINÉMATIQUE DU POINT",
+                "MOUVEMENT DU CENTRE D’INERTIE D’UN SOLIDE",
+                "INTERACTION GRAVITATIONNELLE",
+                "MOUVEMENTS DANS LES CHAMPS ⃗⃗𝒈 et⃗⃗⃗𝑬 UNIFORMES",
+                "OSCILLATIONS MÉCANIQUES LIBRES",
+                "ÉLECTROMAGNÉTISME",
+                "CHAMP MAGNÉTIQUE",
+                "MOUVEMENT D’UNE PARTICULE CHARGÉE DANS UN CHAMP MAGNÉTIQUE UNIFORME",
+                "LOI DE LAPLACE",
+                "INDUCTION ÉLECTROMAGNÉTIQUE",
+                "AUTO-INDUCTION",
+                "ÉLECTRICITÉ",
+                "MONTAGES DÉRIVATEUR ET INTÉGRATEUR",
+                "OSCILLATIONS ÉLECTRIQUES LIBRES DANS UN CIRCUIT LC",
+                "CIRCUIT RLC SÉRIE EN RÉGIME SINUSOÏDAL FORCE",
+                "RÉSONANCE D’INTENSITÉ D’UN CIRCUIT RLC SÉRIE",
+                "PUISSANCE EN COURANT ALTERNATIF",
+                "LA LUMIÈRE : ONDE OU PARTICULE",
+                "MODÈLE ONDULATOIRE DE LA LUMIÈRE",
+                "MODÈLE CORPUSCULAIRE DE LA LUMIÈRE",
+                "RÉACTIONS NUCLÉAIRES",
+                "RÉACTIONS NUCLÉAIRES SPONTANÉES",
+                "RÉACTIONS NUCLÉAIRES PROVOQUÉES",
+                "CHIMIE ORGANIQUE",
+                "LES ALCOOLS",
+                "COMPOSES CARBONYLES : ALDÉHYDES ET CÉTONES",
+                "ACIDES CARBOXYLIQUES ET DÉRIVÉS",
+                "FABRICATION D’UN SAVON",
+                "CHIMIE GÉNÉRALE",
+                "SOLUTIONS AQUEUSES – NOTION DE pH",
+                "ACIDE FORT – BASE FORTE",
+                "ACIDE FAIBLE – BASE FAIBLE",
+                "COUPLES ACIDE/BASE – CLASSIFICATION",
+                "RÉACTIONS ACIDO-BASIQUES-SOLUTIONS TAMPONS",
+                "DOSAGE ACIDO-BASIQUE"
+              ],
+              "source_url": "https://dpfc-ci.net/wp-content/uploads/dpfc_fichiers/2019-2020/programmes%20secondaires%202e%20cycle/pc/Programme%20Educatif%20-%20Terminale%20C.pdf",
+              "note": "Extraction auto pdftotext - à vérifier."
+            },
+            "SVT": {
+              "sequences": [
+                "LES RESSOURCES ENERGETIQUES",
+                "LA MISE EN PLACE DES GISEMENTS PETROLIFERES EN COTE D’IVOIRE",
+                "L’EXPLOITATION DES GISEMENTS PETROLIFERES",
+                "LA GESTION DES SOLS",
+                "L’AMELIORATION DE LA FERTILITE DU SOL",
+                "LA COMMUNICATION DANS L’ORGANISME",
+                "LA COMMUNICATION NERVEUSE",
+                "LES DROGUES ET LE SYSTEME NERVEUX",
+                "LA REPRODUCTION CHEZ L’HOMME",
+                "LES CYCLES SEXUELS CHEZ LA FEMME",
+                "LA TRANSMISSION DES CARACTERES HEREDITAIRES",
+                "LA TRANSMISSION D’UN CARACTERE HEREDITAIRE CHEZ L’HOMME",
+                "LE METABOLISME ENERGETIQUE ET L’ACTIVITE MUSCULAIRE",
+                "LA PRODUCTION D’ENERGIE PAR LA CELLULE",
+                "L’UTILISATION DE L’ENERGIE PAR LA CELLULE MUSCULAIRE",
+                "LA DEFENSE DE L’ORGANISME ET SON DYSFONCTIONNEMENT",
+                "LE SYSTEME DE DEFENSE DE L’ORGANISME",
+                "L’INFECTION DE L’ORGANISME PAR LE VIH",
+                "La reproduction chez",
+                "Les ressources pétrolifères 02",
+                "LA MISE EN PLACE DES GISEMENTS PETROLIFERES DE LA COTE D’IVOIRE",
+                "LE METABOLISME ENERGETIQUE ET ACTIVITE MUSCULAIRE"
+              ],
+              "source_url": "https://dpfc-ci.net/wp-content/uploads//dpfc_fichiers/2018-2019/programmes_guides/SVT/PROGR_ED_SVT_2018-2019_TLE_C_APC.pdf",
+              "note": "Extraction auto pdftotext - à vérifier."
+            },
+            "Français": {
+              "sequences": [
+                "Étude d’une œuvre intégrale",
+                "L’énonciation",
+                "Les outils de l’argumentation",
+                "La sémantique",
+                "La focalisation",
+                "Les tonalités littéraires",
+                "Les valeurs des temps verbaux",
+                "Questions + Résumé +",
+                "Les figures de style ou de rhétorique",
+                "Le rythme dans le texte poétique et dans la prose",
+                "Préparation à l’Oral du Baccalauréat",
+                "RESUME DU TEXTE ARGUMENTATIF",
+                "LE COMMENTAIRE COMPOSE",
+                "La Dissertation littéraire"
+              ],
+              "source_url": "https://dpfc-ci.net/wp-content/uploads/dpfc_fichiers/Programmes/prg_secondaire/Fran/PROGRAMME%20EDUCATIF%20TERMINALE%20VALIDE.pdf",
+              "note": "Extraction auto pdftotext - à vérifier."
+            },
+            "Philosophie": {
+              "sequences": [
+                "Les méthodologies",
+                "La dissertation philosophique",
+                "Le commentaire de texte philosophique",
+                "Les conditions de la liberté",
+                "La connaissance de l’homme",
+                "La vie en société",
+                "Dieu et la religion",
+                "Les conditions du bonheur",
+                "La valeur de la philosophie",
+                "Progrès et bonheur",
+                "Les conditions d’élaboration de la connaissance",
+                "Langage et vérité",
+                "La connaissance scientifique",
+                "Le progrès et le bonheur",
+                "Les conditions du progrès",
+                "Les conditions d’élaboration de la vérité"
+              ],
+              "source_url": "https://dpfc-ci.net/wp-content/uploads//dpfc_fichiers/2018-2019/programmes_guides/Philosophie/PROGR_ED_Philo_2018-2019_TLE_C_D_E_APC.pdf",
+              "note": "Extraction auto pdftotext - à vérifier."
+            },
+            "Histoire-Géographie": {
+              "sequences": [
+                "LES RELATIONS INTERNATIONALES DE 1945 A NOS JOURS",
+                "L’ONU",
+                "L’ère de la bipolarisation de 1947 à 1991",
+                "De la fin de la guerre froide vers un monde multipolaire",
+                "La montée des nationalismes en Afrique",
+                "L’accession de la Côte d’Ivoire à l’indépendance",
+                "L’accession de l’Algérie à l’indépendance",
+                "L’Union Africaine",
+                "CROYANCES ET VALEURS DANS LE MONDE D’AUJOURD’HUI",
+                "Croyance et valeurs dominantes dans le monde occidental",
+                "Les mutations contemporaines de la civilisation négro-africaine",
+                "HORAIRE",
+                "Croyances et valeurs",
+                "LES RELATIONS INTERNATIONALES DE 1945 A JOURS",
+                "LES CROYANCES ET VALEURS DANS LE MONDE D’AUJOURD’HUI",
+                "Croyances et Valeurs dans le monde occidental",
+                "LA CÔTE D’IVOIRE : ETUDE ECONOMIQUE",
+                "Les fondements du développement économique de la Côte d’Ivoire",
+                "Les secteurs d’activités économiques de la Côte d’Ivoire",
+                "Les problèmes de développement économique de la Côte d’Ivoire",
+                "LA FRANCE : UNE PUISSANCE EUROPEENNE ET MONDIALE",
+                "Les fondements de l’économie de la France",
+                "La France : une économie dominée par le tertiaire",
+                "LA COREE DU SUD : UN EXEMPLE DE PAYS EMERGENT",
+                "Les fondements du développement économique de la Corée du sud",
+                "La Corée du Sud : une puissance économique émergente",
+                "REGROUPEMENT ET COOPERATION ECONOMIQUE",
+                "La CEDEAO : une organisation régionale à caractère économique",
+                "Les relations UE/ACP : un exemple de coopération nord-sud"
+              ],
+              "source_url": "https://dpfc-ci.net/wp-content/uploads//dpfc_fichiers/2018-2019/programmes_guides/HisToire_Geographie/PROGR_ED_HG_2018-2019_TLE_APC.pdf",
+              "note": "Extraction auto pdftotext - à vérifier."
+            },
+            "Anglais": {
+              "sequences": [
+                "UNITE 1: LIFESTYLE: MOVING WITH THE TIMES",
+                "UNITE 2: FREEDOM AND CIVIL RIGHTS",
+                "UNITE 3: DEVELOPMENT ISSUES",
+                "UNITE 4: WHAT THE FUTURE HOLDS",
+                "UNITE 5: MANAGING RESOURCES",
+                "UNITE 6: CONTEMPORARY AFRICA",
+                "UNITE 7: INTERNATIONAL ISSUES",
+                "UNITE 8: CULTURAL DIFFERENCES",
+                "UNITE 9: JUSTICE",
+                "UNITE 10: DEMOGRAPHY"
+              ],
+              "source_url": "https://dpfc-ci.net/wp-content/uploads/dpfc_fichiers/Programmes/prg_secondaire/Anglais/ANGLAIS_PROGRAMME_EDUCATIF_TERMINALE.pdf",
+              "note": "Extraction auto pdftotext - à vérifier."
+            }
+          }
+        },
+        "D": {
+          "matieres": {
+            "Mathématiques": {
+              "sequences": [
+                "Limites et continuité",
+                "Probabilité conditionnelle et variable aléatoire",
+                "Dérivabilité et étude de fonctions",
+                "Primitives",
+                "Fonctions logarithmes",
+                "Fonctions exponentielles et fonctions puissances",
+                "Nombres complexes",
+                "Calcul intégral",
+                "Nombres complexes et géométrie du plan",
+                "Suites numériques",
+                "Statistique à deux variables",
+                "Équations différentielles"
+              ],
+              "source_url": "https://dpfc-ci.net/dpfc/programmes/maths/14.%20Prog%20Educt%20maths%20TD%20CND%200923.pdf"
+            },
+            "Physique-Chimie": {
+              "sequences": [
+                "Cinématique du point",
+                "Mouvement du centre d’inertie d’un solide",
+                "Mouvements dans les champs g et E uniformes",
+                "Oscillations mécaniques libres",
+                "Champ magnétique",
+                "Mouvement d’une particule chargée dans un champ magnétique uniforme",
+                "Loi de Laplace",
+                "Auto-induction",
+                "Montages dérivateur et intégrateur",
+                "Oscillations électriques libres dans un circuit LC",
+                "Circuit RLC série en régime sinusoïdal forcé",
+                "Résonance d’intensité d’un circuit RLC série",
+                "Puissance en courant alternatif",
+                "Réactions nucléaires spontanées",
+                "Les alcools",
+                "Acides carboxyliques et dérivés",
+                "Les acides α-aminés",
+                "Solutions aqueuses – notion de pH",
+                "Acide fort – base forte",
+                "Acide faible – base faible",
+                "Couples acide/base – classification",
+                "Réactions acido-basiques – solutions tampons",
+                "Dosage acido-basique"
+              ],
+              "source_url": "https://dpfc-ci.net/wp-content/uploads/dpfc_fichiers/2019-2020/programmes%20secondaires%202e%20cycle/pc/Programme%20Educatif%20-%20Terminale%20D.pdf",
+              "note": "Séquences extraites du programme DPFC Tle D (pdf), ordre à vérifier."
+            },
+            "SVT": {
+              "sequences": [
+                "La mise en place des gisements miniers en Côte d’Ivoire",
+                "L’exploitation des gisements miniers en Côte d’Ivoire",
+                "L’amélioration et la protection des sols",
+                "Le réflexe conditionnel",
+                "Le fonctionnement du tissu nerveux",
+                "Le fonctionnement du muscle strié squelettique",
+                "Le fonctionnement du cœur",
+                "Le devenir des cellules sexuelles chez les mammifères",
+                "Le fonctionnement des organes sexuels chez l’homme",
+                "La reproduction chez les spermaphytes"
+              ],
+              "source_url": "https://dpfc-ci.net/wp-content/uploads//dpfc_fichiers/2018-2019/programmes_guides/SVT/PROGR_ED_SVT_2018-2019_TLE_D_APC.pdf",
+              "note": "Séquences extraites du programme DPFC Tle D (pdf). À vérifier."
+            },
+            "Français": {
+              "sequences": [
+                "Étude d’une œuvre intégrale",
+                "L’énonciation",
+                "Les outils de l’argumentation",
+                "La sémantique",
+                "La focalisation",
+                "Les tonalités littéraires",
+                "Les valeurs des temps verbaux",
+                "Questions + Résumé +",
+                "Les figures de style ou de rhétorique",
+                "Le rythme dans le texte poétique et dans la prose",
+                "Préparation à l’Oral du Baccalauréat",
+                "RESUME DU TEXTE ARGUMENTATIF",
+                "LE COMMENTAIRE COMPOSE",
+                "La Dissertation littéraire"
+              ],
+              "source_url": "https://dpfc-ci.net/wp-content/uploads/dpfc_fichiers/Programmes/prg_secondaire/Fran/PROGRAMME%20EDUCATIF%20TERMINALE%20VALIDE.pdf",
+              "note": "Extraction auto pdftotext - à vérifier."
+            },
+            "Philosophie": {
+              "sequences": [
+                "Les méthodologies",
+                "La dissertation philosophique",
+                "Le commentaire de texte philosophique",
+                "Les conditions de la liberté",
+                "La connaissance de l’homme",
+                "La vie en société",
+                "Dieu et la religion",
+                "Les conditions du bonheur",
+                "La valeur de la philosophie",
+                "Progrès et bonheur",
+                "Les conditions d’élaboration de la connaissance",
+                "Langage et vérité",
+                "La connaissance scientifique",
+                "Le progrès et le bonheur",
+                "Les conditions du progrès",
+                "Les conditions d’élaboration de la vérité"
+              ],
+              "source_url": "https://dpfc-ci.net/wp-content/uploads//dpfc_fichiers/2018-2019/programmes_guides/Philosophie/PROGR_ED_Philo_2018-2019_TLE_C_D_E_APC.pdf",
+              "note": "Extraction auto pdftotext - à vérifier."
+            },
+            "Histoire-Géographie": {
+              "sequences": [
+                "LES RELATIONS INTERNATIONALES DE 1945 A NOS JOURS",
+                "L’ONU",
+                "L’ère de la bipolarisation de 1947 à 1991",
+                "De la fin de la guerre froide vers un monde multipolaire",
+                "La montée des nationalismes en Afrique",
+                "L’accession de la Côte d’Ivoire à l’indépendance",
+                "L’accession de l’Algérie à l’indépendance",
+                "L’Union Africaine",
+                "CROYANCES ET VALEURS DANS LE MONDE D’AUJOURD’HUI",
+                "Croyance et valeurs dominantes dans le monde occidental",
+                "Les mutations contemporaines de la civilisation négro-africaine",
+                "HORAIRE",
+                "Croyances et valeurs",
+                "LES RELATIONS INTERNATIONALES DE 1945 A JOURS",
+                "LES CROYANCES ET VALEURS DANS LE MONDE D’AUJOURD’HUI",
+                "Croyances et Valeurs dans le monde occidental",
+                "LA CÔTE D’IVOIRE : ETUDE ECONOMIQUE",
+                "Les fondements du développement économique de la Côte d’Ivoire",
+                "Les secteurs d’activités économiques de la Côte d’Ivoire",
+                "Les problèmes de développement économique de la Côte d’Ivoire",
+                "LA FRANCE : UNE PUISSANCE EUROPEENNE ET MONDIALE",
+                "Les fondements de l’économie de la France",
+                "La France : une économie dominée par le tertiaire",
+                "LA COREE DU SUD : UN EXEMPLE DE PAYS EMERGENT",
+                "Les fondements du développement économique de la Corée du sud",
+                "La Corée du Sud : une puissance économique émergente",
+                "REGROUPEMENT ET COOPERATION ECONOMIQUE",
+                "La CEDEAO : une organisation régionale à caractère économique",
+                "Les relations UE/ACP : un exemple de coopération nord-sud"
+              ],
+              "source_url": "https://dpfc-ci.net/wp-content/uploads//dpfc_fichiers/2018-2019/programmes_guides/HisToire_Geographie/PROGR_ED_HG_2018-2019_TLE_APC.pdf",
+              "note": "Extraction auto pdftotext - à vérifier."
+            },
+            "Anglais": {
+              "sequences": [
+                "UNITE 1: LIFESTYLE: MOVING WITH THE TIMES",
+                "UNITE 2: FREEDOM AND CIVIL RIGHTS",
+                "UNITE 3: DEVELOPMENT ISSUES",
+                "UNITE 4: WHAT THE FUTURE HOLDS",
+                "UNITE 5: MANAGING RESOURCES",
+                "UNITE 6: CONTEMPORARY AFRICA",
+                "UNITE 7: INTERNATIONAL ISSUES",
+                "UNITE 8: CULTURAL DIFFERENCES",
+                "UNITE 9: JUSTICE",
+                "UNITE 10: DEMOGRAPHY"
+              ],
+              "source_url": "https://dpfc-ci.net/wp-content/uploads/dpfc_fichiers/Programmes/prg_secondaire/Anglais/ANGLAIS_PROGRAMME_EDUCATIF_TERMINALE.pdf",
+              "note": "Extraction auto pdftotext - à vérifier."
+            }
+          }
+        }
+      }
+    }
+  }
+}

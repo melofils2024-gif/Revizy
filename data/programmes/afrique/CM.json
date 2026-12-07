@@ -1,0 +1,106 @@
+{
+  "pays": "CM",
+  "nom": "Cameroun",
+  "source_officielle": "MINESEC / Office du Baccalauréat du Cameroun",
+  "url_source": "https://www.minesec.gov.cm/web/index.php/fr/systeme-educatif/manuels-scolaires",
+  "annee_programme": "",
+  "verifie": false,
+  "notes": "Sous-système francophone: BEPC, Probatoire, Baccalauréat. Séries A, C, D, TI etc. Programmes/syllabi à extraire des documents MINESEC/OBC.",
+  "niveaux": {
+    "brevet": {
+      "matieres": {
+        "Mathématiques": {
+          "sequences": []
+        },
+        "Physique-Chimie-Technologie": {
+          "sequences": []
+        },
+        "SVT": {
+          "sequences": []
+        },
+        "Français": {
+          "sequences": []
+        },
+        "Histoire-Géographie": {
+          "sequences": []
+        },
+        "Anglais": {
+          "sequences": []
+        }
+      }
+    },
+    "bac": {
+      "series": {
+        "A": {
+          "matieres": {
+            "Mathématiques": {
+              "sequences": []
+            },
+            "Français": {
+              "sequences": []
+            },
+            "Philosophie": {
+              "sequences": []
+            },
+            "Histoire-Géographie": {
+              "sequences": []
+            },
+            "Anglais": {
+              "sequences": []
+            }
+          }
+        },
+        "C": {
+          "matieres": {
+            "Mathématiques": {
+              "sequences": []
+            },
+            "Physique": {
+              "sequences": []
+            },
+            "Chimie": {
+              "sequences": []
+            },
+            "SVT": {
+              "sequences": []
+            },
+            "Français": {
+              "sequences": []
+            },
+            "Philosophie": {
+              "sequences": []
+            },
+            "Anglais": {
+              "sequences": []
+            }
+          }
+        },
+        "D": {
+          "matieres": {
+            "Mathématiques": {
+              "sequences": []
+            },
+            "SVT": {
+              "sequences": []
+            },
+            "Physique": {
+              "sequences": []
+            },
+            "Chimie": {
+              "sequences": []
+            },
+            "Français": {
+              "sequences": []
+            },
+            "Philosophie": {
+              "sequences": []
+            },
+            "Anglais": {
+              "sequences": []
+            }
+          }
+        }
+      }
+    }
+  }
+}

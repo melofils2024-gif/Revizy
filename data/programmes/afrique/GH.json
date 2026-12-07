@@ -1,0 +1,90 @@
+{
+  "pays": "GH",
+  "nom": "Ghana",
+  "source_officielle": "NaCCA / GES - Common Core Programme & SHS Curriculum",
+  "url_source": "https://nacca.gov.gh/curriculum/",
+  "annee_programme": "CCP/SHS",
+  "verifie": false,
+  "notes": "Ghana utilise CCP (B7-B9/JHS) et SHS curriculum (B10-B12). Structure différente des séries francophones; mapper vers niveaux/matières Revisy avec prudence.",
+  "niveaux": {
+    "brevet": {
+      "label": "JHS (B7-B9)",
+      "matieres": {
+        "Mathematics": {
+          "sequences": []
+        },
+        "Science": {
+          "sequences": []
+        },
+        "English Language": {
+          "sequences": []
+        },
+        "Social Studies": {
+          "sequences": []
+        },
+        "Career Technology": {
+          "sequences": []
+        },
+        "Computing": {
+          "sequences": []
+        },
+        "RME": {
+          "sequences": []
+        }
+      }
+    },
+    "bac": {
+      "label": "SHS (B10-B12)",
+      "series": {
+        "General": {
+          "matieres": {
+            "Core Mathematics": {
+              "sequences": []
+            },
+            "Integrated Science": {
+              "sequences": []
+            },
+            "English Language": {
+              "sequences": []
+            },
+            "Social Studies": {
+              "sequences": []
+            }
+          }
+        },
+        "Science": {
+          "matieres": {
+            "Elective Mathematics": {
+              "sequences": []
+            },
+            "Physics": {
+              "sequences": []
+            },
+            "Chemistry": {
+              "sequences": []
+            },
+            "Biology": {
+              "sequences": []
+            }
+          }
+        },
+        "Arts": {
+          "matieres": {
+            "Literature in English": {
+              "sequences": []
+            },
+            "History": {
+              "sequences": []
+            },
+            "Geography": {
+              "sequences": []
+            },
+            "Economics": {
+              "sequences": []
+            }
+          }
+        }
+      }
+    }
+  }
+}

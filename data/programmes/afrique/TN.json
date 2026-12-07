@@ -1,0 +1,17 @@
+{
+  "pays": "TN",
+  "nom": "Tunisie",
+  "source_officielle": "Ministère de l'Éducation Tunisie - Programmes officiels",
+  "url_source": "https://education.gov.tn/?lang=fr&p=500",
+  "annee_programme": "2011+",
+  "verifie": false,
+  "niveaux": {
+    "brevet": {
+      "matieres": {}
+    },
+    "bac": {
+      "series": {}
+    }
+  },
+  "notes": "Programmes officiels en ligne (collège/secondaire). Extraire séquences par matière/section."
+}

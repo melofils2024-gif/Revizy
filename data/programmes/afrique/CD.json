@@ -1,0 +1,17 @@
+{
+  "pays": "CD",
+  "nom": "RD Congo",
+  "source_officielle": "Ministère de l'EPST (RDC) - à confirmer",
+  "url_source": "",
+  "annee_programme": "",
+  "verifie": false,
+  "niveaux": {
+    "brevet": {
+      "matieres": {}
+    },
+    "bac": {
+      "series": {}
+    }
+  },
+  "notes": "Programmes secondaires à sourcer officiellement."
+}

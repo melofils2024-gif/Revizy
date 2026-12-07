@@ -1,0 +1,17 @@
+{
+  "pays": "SS",
+  "nom": "Soudan du Sud",
+  "source_officielle": "National Curriculum Development Center (South Sudan)",
+  "url_source": "https://cdc.gov.ss/secondary",
+  "annee_programme": "",
+  "verifie": false,
+  "niveaux": {
+    "brevet": {
+      "matieres": {}
+    },
+    "bac": {
+      "series": {}
+    }
+  },
+  "notes": "Curriculum S1-S4 disponible. Mapper vers brevet/bac avec prudence."
+}

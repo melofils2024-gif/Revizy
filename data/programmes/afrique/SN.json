@@ -1,0 +1,17 @@
+{
+  "pays": "SN",
+  "nom": "Sénégal",
+  "source_officielle": "Ministère de l'Éducation nationale / Office du Baccalauréat (Sénégal)",
+  "url_source": "https://officedubac.sn/",
+  "annee_programme": "",
+  "verifie": false,
+  "niveaux": {
+    "brevet": {
+      "matieres": {}
+    },
+    "bac": {
+      "series": {}
+    }
+  },
+  "notes": "Voir aussi programmes SVT/Français etc. sur IBE/UNESCO et ressources officielles. À extraire par série (L2,S1,S2)."
+}

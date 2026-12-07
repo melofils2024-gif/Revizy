@@ -92,6 +92,42 @@ Le formulaire d'inscription envoie explicitement le lien de confirmation vers
 renvoie une session ; sinon il affiche un message de confirmation et le formulaire
 de connexion. Le domaine de retour doit être présent dans les Redirect URLs.
 
+### Si le lien de confirmation « ne marche pas »
+
+Ce n'est pas forcément un lien expiré : si le `redirect_to` demandé par le site
+n'est pas autorisé, Supabase le remplace silencieusement par la **Site URL**. Une
+Site URL restée sur `http://localhost:3000` envoie donc *tous* les liens vers une
+adresse qui n'existe pas chez l'élève (page blanche, rien ne se passe).
+
+Test de diagnostic (aucun secret requis — `bogus` remplace le vrai jeton) :
+
+```bash
+curl -s -o /dev/null -D - \
+  "https://wvbpiqchgwyeqyzuxtpp.supabase.co/auth/v1/verify?token=bogus&type=signup&redirect_to=https%3A%2F%2Frevisy.onrender.com%2F" \
+  | grep -i '^location:'
+```
+
+- `location: https://revisy.onrender.com/…` → la configuration est bonne.
+- `location: http://localhost:3000…` → la Site URL est encore celle du
+développement : corriger **Site URL** et **Redirect URLs** ci-dessus.
+
+### Solution robuste : lien `token_hash` (recommandée)
+
+Elle fonctionne même si la Site URL reste erronée, et depuis n'importe quel
+appareil (téléphone, autre navigateur). Dans Supabase → Authentication →
+Email Templates → *Confirm signup*, remplacer le lien par :
+
+```html
+<a href="https://revisy.onrender.com/connexion?token_hash={{ .TokenHash }}&type=signup">
+  Confirmer mon adresse email
+</a>
+```
+
+Le site vérifie alors le jeton lui-même (`verifyOtp`) : aucune redirection
+Supabase, donc aucun domaine à autoriser. Le code gère les deux modèles
+d'email — `{{ .ConfirmationURL }}` (par défaut) et `{{ .TokenHash }}` — ainsi
+que le retour `#access_token=…` et `?code=…`.
+
 ## Fichiers importants
 
 | Fichier | Role |

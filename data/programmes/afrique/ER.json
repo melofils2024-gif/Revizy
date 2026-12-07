@@ -1,0 +1,17 @@
+{
+  "pays": "ER",
+  "nom": "Érythrée",
+  "source_officielle": "Ministry of Education (Eritrea) - à confirmer",
+  "url_source": "",
+  "annee_programme": "",
+  "verifie": false,
+  "niveaux": {
+    "brevet": {
+      "matieres": {}
+    },
+    "bac": {
+      "series": {}
+    }
+  },
+  "notes": "Curriculum secondaire à sourcer officiellement."
+}

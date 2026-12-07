@@ -1,0 +1,17 @@
+{
+  "pays": "LS",
+  "nom": "Lesotho",
+  "source_officielle": "Ministry of Education (Lesotho) - à confirmer",
+  "url_source": "",
+  "annee_programme": "",
+  "verifie": false,
+  "niveaux": {
+    "brevet": {
+      "matieres": {}
+    },
+    "bac": {
+      "series": {}
+    }
+  },
+  "notes": "Curriculum LGCSE/JC à sourcer officiellement."
+}

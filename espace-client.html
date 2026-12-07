@@ -7,10 +7,12 @@
   <meta name="robots" content="noindex, nofollow">
   <link rel="stylesheet" href="/css/design-system.css">
   <link rel="stylesheet" href="/css/espace-client.css">
+  <link rel="stylesheet" href="/css/emotion.css">
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="/config.js"></script>
 </head>
 <body class="space-client">
+  <div class="emo-blobs" aria-hidden="true"><span></span><span></span><span></span></div>
   <div class="app-shell" id="clientApp">
     <div class="app-body">
       <aside class="sidebar" id="clientSidebar" aria-label="Navigation espace client">
@@ -80,6 +82,7 @@
                     <p class="ds-muted" style="margin:0 0 4px;">Bienvenue</p>
                     <h2 id="welcomeTitle" style="margin:0;font-size:1.6rem;">Ravi de vous revoir</h2>
                     <p id="welcomeMeta" class="ds-muted" style="margin:6px 0 0;">Espace personnel d’apprentissage</p>
+                    <p class="emo-encouragement">💛 Un chapitre à la fois : c’est comme ça qu’on y arrive.</p>
                   </div>
                   <div class="ds-row">
                     <a class="btn btn-primary" href="#dash-cours" id="continueMainBtn">Voir mes cours</a>
