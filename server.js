@@ -466,6 +466,13 @@ const AI_BUDGET_SANTE_PAR_MODELE = Number(process.env.AI_BUDGET_SANTE_PAR_MODELE
 const AI_BUDGET_IMAGES = Number(process.env.AI_BUDGET_IMAGES) || 6;
 const AI_BUDGET_IMAGES_PAR_MODELE = Number(process.env.AI_BUDGET_IMAGES_PAR_MODELE) || 2;
 
+const CLOUDFLARE_ACCOUNT_ID = process.env.CLOUDFLARE_ACCOUNT_ID;
+const CLOUDFLARE_API_TOKEN = process.env.CLOUDFLARE_API_TOKEN;
+const IMAGE_PROVIDER = String(process.env.IMAGE_PROVIDER || 'auto').toLowerCase();
+
+const AI_BUDGET_IMAGES_CLOUDFLARE = Number(process.env.AI_BUDGET_IMAGES_CLOUDFLARE) || 6;
+const AI_BUDGET_IMAGES_CLOUDFLARE_PAR_MODELE = Number(process.env.AI_BUDGET_IMAGES_CLOUDFLARE_PAR_MODELE) || 2;
+
 // Un budget par clé API : chaque clé a son propre quota Google.
 const budgetsIA = new Map();
 function budgetPourCle(cle) {
@@ -489,6 +496,107 @@ const budgetIAImages = new BudgetQuota({
   budgetParModeleLite: AI_BUDGET_IMAGES_PAR_MODELE + 1,
   fenetreMs: 10 * 60 * 1000
 });
+
+const budgetImagesCloudflare = new BudgetQuota({
+  budgetTotal: AI_BUDGET_IMAGES_CLOUDFLARE,
+  budgetParModele: AI_BUDGET_IMAGES_CLOUDFLARE_PAR_MODELE,
+  budgetParModeleLite: 0,
+  fenetreMs: 10 * 60 * 1000
+});
+
+// ── Contre-compteur quotidien par utilisateur connecté (illustrations) ──
+// Chaque utilisateur connecté peut demander 5 illustrations/noté par jour,
+// remis à zéro à 00:00 UTC. Les abonnés payants ne sont pas soumis à ce
+// contre-compteur (leur droit à l'illustration est illimité).
+const ILLUSTRATIONS_QUOTIDIENNES_GRATUITES = 5;
+const ILLUSTRATIONS_RESET_UTC_MS = 0; // 00:00:00 UTC = 0 ms depuis l'époch
+
+/** Jour (UTC) d'une horloge donnée : 1970-01-01 = 0. */
+function jourUtcMs(timestamp) {
+  return Math.floor(timestamp / 86_400_000) * 86_400_000;
+}
+
+// Compteur : userId → { jour: ms-since-epoch, valeur: int }
+const compteurIllustrationJour = new Map();
+
+/** Reste d'illustrations gratuites pour l'utilisateur aujourd'hui (UTC). */
+function illustrationsRestantes(userId) {
+  if (!userId) return 0;
+  const cle = String(userId);
+  const maintenant = Date.now();
+  const jour = jourUtcMs(maintenant);
+  const entrée = compteurIllustrationJour.get(cle);
+  if (!entrée || entrée.jour !== jour) {
+    compteurIllustrationJour.set(cle, { jour, valeur: 0 });
+    return ILLUSTRATIONS_QUOTIDIENNES_GRATUITES;
+  }
+  return Math.max(0, ILLUSTRATIONS_QUOTIDIENNES_GRATUITES - entrée.valeur);
+}
+
+/** Consomme une illustration pour aujourd'hui (appelé seulement si autorisé). */
+function consommerIllustrationJour(userId) {
+  if (!userId) return;
+  const cle = String(userId);
+  const maintenant = Date.now();
+  const jour = jourUtcMs(maintenant);
+  const entrée = compteurIllustrationJour.get(cle);
+  if (!entrée || entrée.jour !== jour) {
+    compteurIllustrationJour.set(cle, { jour, valeur: 1 });
+    return;
+  }
+  entrée.valeur = Math.min(ILLUSTRATIONS_QUOTIDIENNES_GRATUITES, entrée.valeur + 1);
+}
+
+// Cache TTL court pour éviter de re-questionner la base à chaque illustration.
+const ILLUSTRATION_ENTITLEMENT_TTL_MS = 30_000;
+const illustrationEntitlementCache = new Map();
+
+/** Vrai si l'utilisateur est connecté et (abonné payant OU sous le quota gratuit). */
+async function illustrationAutorisee(req, userId) {
+  if (!userId) return false;
+  const uid = String(userId);
+  const cached = illustrationEntitlementCache.get(uid);
+  if (cached && Date.now() - cached.at < ILLUSTRATION_ENTITLEMENT_TTL_MS) return cached.valeur;
+
+  const estAbonné = await estAbonnePayant(userId);
+  const reste = illustrationsRestantes(uid);
+  const ok = estAbonné || reste > 0;
+  illustrationEntitlementCache.set(uid, { at: Date.now(), valeur: ok });
+  return ok;
+}
+
+/** Vrai si l'identité a un abonnement mensuel actif (à brancher sur la base). */
+async function estAbonnePayant(userId) {
+  // Abaque de démarrage : sans table d'abonnés en place, personne n'est abonné.
+  // À remplacer par la lecture côté base quand la table d'abonnés existe.
+  return false;
+}
+
+// ── Quotas et journaux d'illustration ──
+
+function logImage(req, quoted, detail) {
+  const ts = new Date().toISOString().slice(11, 23);
+  const uid = userIdFromRequest(req);
+  console.info(`[image ${ts}] ${quoted} — utilisateur=${uid || 'non-connecte'} — ${detail}`);
+}
+
+function warnQuota(req, metric, detail, phase) {
+  const ts = new Date().toISOString().slice(11, 23);
+  const uid = userIdFromRequest(req);
+  console.warn(`[image ${ts}] [quota ${metric}] ${detail} — utilisateur=${uid || 'non-connecte'} — phase=${phase}`);
+}
+
+/** Identité de la requête, pour les journaux d'illustration (non produites en clair). */
+function userIdFromRequest(req) {
+  try {
+    const token = getBearerToken(req);
+    if (!token) return null;
+    const user = payments.getUserFromToken(token);
+    return user && user.id ? String(user.id) : null;
+  } catch (_) {
+    return null;
+  }
+}
 
 // Cache durable sur disque : survit au redémarrage de l'instance, là où
 // le cache mémoire est perdu à chaque redémarrage du plan gratuit Render.
@@ -3819,9 +3927,13 @@ function chatHistory(raw) {
 
 /**
  * Illustration d'une réponse : produit une image (schéma de manuel) sur la
- * question de l'élève. Deux étages :
- *   1. le modèle d'image (GEMINI_MODEL_IMAGE) dessine une vraie illustration ;
- *   2. s'il n'est pas disponible (quota gratuit souvent nul), le modèle de
+ * question de l'élève. Trois étages :
+ *   1. Cloudflare Workers AI (FLUX.1 schnell) quand IMAGE_PROVIDER vaut
+ *      'cloudflare' ou 'auto' avec les variables configurées — gratuit, sans
+ *        compte Google.
+ *   2. le modèle d'image Gemini (GEMINI_MODEL_IMAGE puis la chaîne de repli)
+ *      dessine une vraie illustration ;
+ *   3. s'il n'est pas disponible (quota gratuit souvent nul), le modèle de
  *      texte dessine un schéma SVG — même usage, service jamais interrompu.
  * La réponse contient une data-URL directement affichable par le chat.
  */
@@ -3861,67 +3973,204 @@ async function handleAiImage(req, res) {
     instructionLangue(ctx)
   ].join('\n');
 
-  try {
-    const resultat = await callGeminiImage({
-      contents: [{ role: 'user', parts: [{ text: consigneImage }] }],
-      generationConfig: { responseModalities: ['IMAGE'] }
+  // L'illustration est réservée aux utilisateurs connectés. Un visiteur non
+  // identifié obtient toujours des réponses textuelles simples (comportement déjà
+  // du chatbot), jamais d'illustration, même si le quota est disponible.
+  const uid = userIdFromRequest(req);
+  if (!uid) {
+    logImage(req, 'acces', 'refusé : visiteur non connecté (illustration réservée aux membres)');
+    sendJson(res, 403, {
+      success: false,
+      code: 'IMAGE_NON_CONNECTE',
+      error: 'Connecte-toi pour bénéficier des illustrations.'
     });
+    return;
+  }
 
-    if (resultat.ok && resultat.image) {
+  // Abonné payant : illustrations à volonté (sous réserve du budget global).
+  // Utilisateur gratuit : plafonné à 5 illustrations par jour (reset 00:00 UTC).
+  const autorisé = await illustrationAutorisee(req, uid);
+  if (!autorisé) {
+    const reste = illustrationsRestantes(uid);
+    logImage(req, 'quota', `refusé : quota quotidien d'illustration dépassé (reste=${reste})`);
+    sendJson(res, 402, {
+      success: false,
+      code: 'IMAGE_QUOTA_ATTEINT',
+      quotaExhausted: true,
+      reste,
+      error: 'Pour avoir des réponses avec illustrations, il faut payer.'
+    });
+    return;
+  }
+
+  // Tier 1 — Cloudflare Workers AI (FLUX.1 schnell), gratuit.
+  const appelCloudflare = IMAGE_PROVIDER === 'cloudflare'
+    || (IMAGE_PROVIDER === 'auto' && CLOUDFLARE_ACCOUNT_ID && CLOUDFLARE_API_TOKEN);
+  const useCloudflare = appelCloudflare && budgetImagesCloudflare.autorise(GEMINI_MODEL_IMAGE);
+  if (useCloudflare) {
+    try {
+      const cf = await callCloudflareImage(consigneImage);
+      if (cf.ok && cf.image) {
+        budgetImagesCloudflare.consommer(GEMINI_MODEL_IMAGE);
+        sendJson(res, 200, {
+          success: true,
+          source: 'cloudflare',
+          modele: cf.model || 'flux-1-schnell',
+          image: `data:${cf.image.mimeType};base64,${cf.image.data}`,
+          legende: cf.text || ''
+        });
+        consommerIllustrationJour(uid);
+        logImage(req, 'ok', 'illustration Cloudflare (FLUX.1 schnell) rendue — quota quotidien décrémenté');
+        return;
+      }
+      if (cf.appelRejected) {
+        console.warn('Illustration Cloudflare refusée (clé/token)', cf.reason);
+        useCloudflare = false;
+      } else {
+        console.warn('Illustration Cloudflare échouée', cf.error);
+      }
+    } catch (err) {
+      console.warn('Illustration Cloudflare inattendue', err && err.message);
+      useCloudflare = false;
+    }
+  }
+
+  // Tier 2 — Gemini image, puis repli SVG.
+  const resultatGemini = await callGeminiImage({
+    contents: [{ role: 'user', parts: [{ text: consigneImage }] }],
+    generationConfig: { responseModalities: ['IMAGE'] }
+  });
+
+  if (resultatGemini.ok && resultatGemini.image) {
+    budgetIAImages.consommer(GEMINI_MODEL_IMAGE);
       sendJson(res, 200, {
         success: true,
         source: 'image',
-        modele: resultat.model,
-        image: `data:${resultat.image.mimeType};base64,${resultat.image.data}`,
-        legende: resultat.text || ''
+        modele: resultatGemini.model,
+        image: `data:${resultatGemini.image.mimeType};base64,${resultatGemini.image.data}`,
+        legende: resultatGemini.text || ''
       });
+      consommerIllustrationJour(uid);
+      logImage(req, 'ok', 'illustration Gemini rendue — quota quotidien décrémenté');
       return;
     }
 
-    // Repli : un schéma SVG dessiné par le modèle de texte.
     const consigneSvg = [
-      `Dessine un schéma explicatif pédagogique sur : ${sujet}, pour un élève de ${niveau} (${ctx.nom}).`,
-      'Réponds UNIQUEMENT par le code SVG, sans commentaire, sans bloc markdown.',
-      'Contraintes : racine <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 400" width="640" height="400">, fond blanc, formes simples (rect, circle, line, path, polygon, text), police sans-serif, couleurs sobres.',
-      'Ajoute un titre court en haut et des légendes en français correctement orthographié. Aucun script, aucune image externe, aucun lien.',
-      'Le schéma doit être juste et lisible : privilégie la clarté à la décoration.'
-    ].join('\n');
-    const svgResult = await callGemini({
-      contents: [{ role: 'user', parts: [{ text: consigneSvg }] }],
-      generationConfig: { temperature: 0.3, maxOutputTokens: 3000 }
-    }, undefined, undefined, { model: GEMINI_MODEL_SCHEMA });
+    `Dessine un schéma explicatif pédagogique sur : ${sujet}, pour un élève de ${niveau} (${ctx.nom}).`,
+    'Réponds UNIQUEMENT par le code SVG, sans commentaire, sans bloc markdown.',
+    'Contraintes : racine <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 400" width="640" height="400">, fond blanc, formes simples (rect, circle, line, path, polygon, text), police sans-serif, couleurs sobres.',
+    'Ajoute un titre court en haut et des légendes en français correctement orthographié. Aucun script, aucune image externe, aucun lien.',
+    'Le schéma doit être juste et lisible : privilégie la clarté à la décoration.'
+  ].join('\n');
+  const svgResult = await callGemini({
+    contents: [{ role: 'user', parts: [{ text: consigneSvg }] }],
+    generationConfig: { temperature: 0.3, maxOutputTokens: 3000 }
+  }, undefined, undefined, { model: GEMINI_MODEL_SCHEMA });
 
-    const svgTexte = (svgResult.data && svgResult.data.candidates?.[0]?.content?.parts || [])
-      .filter(part => part && part.text && !part.thought)
-      .map(part => part.text)
-      .join('');
-    const svg = svgResult.ok ? extraireSvg(svgTexte) : '';
+  const svgTexte = (svgResult.data && svgResult.data.candidates?.[0]?.content?.parts || [])
+    .filter(part => part && part.text && !part.thought)
+    .map(part => part.text)
+    .join('');
+  const svg = svgResult.ok ? extraireSvg(svgTexte) : '';
 
-    if (svg) {
-      sendJson(res, 200, {
-        success: true,
-        source: 'svg',
-        modele: svgResult.model || GEMINI_MODEL_SCHEMA,
-        image: `data:image/svg+xml;base64,${Buffer.from(svg, 'utf8').toString('base64')}`,
-        legende: 'Schéma généré à partir de la réponse'
-      });
-      return;
-    }
-
-    if (resultat.invalidKey || svgResult.invalidKey) {
-      sendJson(res, 503, { success: false, code: 'AI_KEY_INVALID', error: 'Service IA indisponible (clé API refusée par Google)' });
-      return;
-    }
-    console.error('Illustration indisponible', resultat.status, JSON.stringify(resultat.data || {}).slice(0, 400));
-    sendJson(res, 503, {
-      success: false,
-      code: 'AI_IMAGE_QUOTA',
-      quotaExhausted: true,
-      error: 'Illustration momentanément indisponible (quota d’images atteint) : la réponse écrite reste disponible.'
+  if (svg) {
+    sendJson(res, 200, {
+      success: true,
+      source: 'svg',
+      modele: svgResult.model || GEMINI_MODEL_SCHEMA,
+      image: `data:image/svg+xml;base64,${Buffer.from(svg, 'utf8').toString('base64')}`,
+      legende: 'Schéma généré à partir de la réponse'
     });
-  } catch (error) {
-    console.error('Erreur illustration IA:', error.message);
-    sendJson(res, 502, { success: false, error: 'Illustration indisponible' });
+    consommerIllustrationJour(uid);
+    logImage(req, 'ok', 'illustration SVG (repli modèle de texte) rendue — quota quotidien décrémenté');
+    return;
+  }
+
+  if (resultatGemini.invalidKey || svgResult.invalidKey) {
+    sendJson(res, 503, { success: false, code: 'AI_KEY_INVALID', error: 'Service IA indisponible (clé API refusée par Google)' });
+    return;
+  }
+  console.error('Illustration Gemini indisponible', resultatGemini.status, JSON.stringify(resultatGemini.data || {}).slice(0, 400));
+  sendJson(res, 503, {
+    success: false,
+    code: 'AI_IMAGE_QUOTA',
+    quotaExhausted: true,
+    error: 'Illustration momentanément indisponible (quota d’images atteint) : la réponse écrite reste disponible.'
+  });
+}
+
+/**
+ * Illustration par Cloudflare Workers AI — FLUX.1 schnell (modèle gratuit).
+ *
+ * Appelé une seule fois par requête `/v1/ai/image` quand IMAGE_PROVIDER vaut
+ * 'cloudflare' ou 'auto' (avec les deux variables configurées).
+ *
+ * Retourne toujours un résultat avec la même forme que callGeminiImage :
+ *   { ok: boolean, image?: { mimeType: string, data: string }, model?: string,
+ *     text?: string, error?: string }
+ * Quand ça échoue sans throw, ok=false et on remonte error/appelRejected pour
+ * que handleAiImage descende vers Gemini puis vers le repli SVG.
+ *
+ * Le contrat de `/v1/ai/image` reste inchangé : le routeur décide seul du
+ * provider ; il ne reçoit que `prompt`/`question`, `niveau`, `pays` et la
+ * session. Le budget Cloudflare est un BudgetQuota séparé (fenêtre 10 min,
+ * total AI_BUDGET_IMAGES_CLOUDFLARE, par-modèle AI_BUDGET_IMAGES_CLOUDFLARE_PAR_MODELE).
+ */
+const CF_AI_BASE = 'https://api.cloudflare.com/client/v4/accounts';
+const CF_AI_MODEL = '@cf/black-forest-labs/flux-1-schnell';
+const CF_IMAGE_TIMEOUT_MS = 60_000;
+
+async function callCloudflareImage(prompt, timeoutMs = CF_IMAGE_TIMEOUT_MS) {
+  if (!CLOUDFLARE_ACCOUNT_ID || !CLOUDFLARE_API_TOKEN) {
+    return { ok: false, appelRejected: true, reason: 'CLOUDFLARE_ACCOUNT_ID ou CLOUDFLARE_API_TOKEN manquant' };
+  }
+
+  const url = `${CF_AI_BASE}/${encodeURIComponent(CLOUDFLARE_ACCOUNT_ID)}/ai/run/${encodeURIComponent(CF_AI_MODEL)}`;
+  const opts = {
+    method: 'POST',
+    headers: {
+      'Authorization': `Bearer ${CLOUDFLARE_API_TOKEN}`,
+      'Content-Type': 'application/json'
+    },
+    body: JSON.stringify({ prompt: Array.isArray(prompt) ? prompt : [prompt] }),
+    signal: (timeoutMs > 0 ? AbortSignal.timeout(timeoutMs) : null)
+  };
+
+  try {
+    const res = await fetch(url, opts);
+    if (res.status === 429) {
+      return { ok: false, appelRejected: true, reason: 'Cloudflare Workers AI : rate limit (429)' };
+    }
+    if (!res.ok) {
+      const texte = await res.text().catch(() => res.statusText);
+      return { ok: false, error: `Cloudflare Workers AI : HTTP ${res.status} ${texte.slice(0, 400)}` };
+    }
+    const json = await res.json().catch(() => null);
+    if (!json || json.error) {
+      return { ok: false, error: 'Cloudflare Workers AI : réponse non JSON ou erreur ' + JSON.stringify(json).slice(0, 400) };
+    }
+    const resultat = json.result;
+    if (!resultat || !resultat.image) {
+      return { ok: false, error: 'Cloudflare Workers AI : réponse sans champ .result.image' };
+    }
+
+    // response.image est une chaîne base64 (JPEG la plupart du temps).
+    const b64 = Buffer.isBuffer(resultat.image)
+      ? resultat.image.toString('base64')
+      : String(resultat.image);
+    const mime = resultat.mimeType || 'image/jpeg';
+
+    return {
+      ok: true,
+      image: { mimeType: mime, data: b64 },
+      model: 'flux-1-schnell',
+      text: ''
+    };
+  } catch (err) {
+    if (err && err.name === 'AbortError') {
+      return { ok: false, error: `Cloudflare Workers AI : dépassement du délai (${timeoutMs} ms)` };
+    }
+    return { ok: false, error: `Cloudflare Workers AI : ${err && err.message}` };
   }
 }
 
@@ -8433,5 +8682,19 @@ module.exports = {
   cacheDisque,
   envoyerEmailApprobation: sendApprovalEmail,
   app,
-  server
+  server,
+  // Fonctions d'illustration exposées pour les tests unitaires et le diagnostic.
+  handleAiImage,
+  callCloudflareImage,
+  userIdFromRequest,
+  illustrationsRestantes,
+  consommerIllustrationJour,
+  illustrationAutorisee,
+  estAbonnePayant,
+  logImage,
+  warnQuota,
+  compteurIllustrationJour,
+  jourUtcMs,
+  budgetImagesCloudflare,
+  IMAGE_PROVIDER
 };
