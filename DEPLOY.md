@@ -164,6 +164,14 @@ Le projet est un **service web Node** (`npm start` → `server.js`), pas un site
 |----------|------|
 | `GEMINI_API_KEY` | Clé Google AI Studio — **obligatoire**, sinon le chatbot et la génération de cours renvoient une erreur |
 | `GEMINI_MODEL` | Optionnel, défaut `gemini-3.5-flash-lite` (voir « Quota IA » ci-dessous) |
+| `GEMINI_MODEL_GENERAL` | Optionnel, modèle du **Tuteur Revisy** (généraliste, prend les questions sans mot-clé de matière), défaut `GEMINI_MODEL` |
+| `GEMINI_MODEL_SCIENCES` | Optionnel, modèle de tête du **Tuteur Sciences**, défaut `gemini-3.5-flash-lite` |
+| `GEMINI_MODEL_LETTRES` | Optionnel, modèle de tête du **Tuteur Lettres**, défaut `gemini-3.1-flash-lite` |
+| `GEMINI_MODEL_IMAGE` | Optionnel, modèle d'**illustration** du chat, défaut `gemini-3.1-flash-image` |
+| `GEMINI_IMAGE_FALLBACK_MODELS` | Optionnel, modèles d'image essayés ensuite (défaut `gemini-3.1-flash-lite-image,gemini-2.5-flash-image,gemini-3-pro-image`) |
+| `GEMINI_MODEL_SCHEMA` | Optionnel, modèle de texte qui dessine le **schéma SVG** quand aucune image n'est disponible, défaut `GEMINI_MODEL` |
+| `AI_BUDGET_IMAGES` | Optionnel, nombre d'illustrations par fenêtre de 10 min, défaut `6` |
+| `AI_BUDGET_IMAGES_PAR_MODELE` | Optionnel, plafond par modèle d'image sur la même fenêtre, défaut `2` |
 | `GEMINI_FALLBACK_MODELS` | Optionnel, défaut `gemini-flash-lite-latest,gemini-3.1-flash-lite,gemini-3.6-flash,gemini-3.7-flash,gemini-3.8-flash,gemini-3.5-flash,gemini-flash-latest` (sans secours, une saturation de Google met tout le site hors service) |
 | `SUPABASE_URL` / `SUPABASE_ANON_KEY` | Base de données — **nécessaires aussi côté serveur** : le sitemap (pages par chapitre) et la lecture du prix des cours se font par l'API REST. Sans eux, `GET /v1/ai/health` affiche `"supabase": { "lecture": "configuration absente" }` |
 | `SUPABASE_SERVICE_KEY` | Clé `service_role` (Supabase → Settings → API) : **obligatoire pour le déblocage des cours payants** (le serveur écrit avec cette clé, jamais le navigateur), pour mémoriser les banques d'exercices, et pour signer les liens des épreuves stockées dans le bucket `epreuves`. Ne jamais la mettre dans `config.js`. |

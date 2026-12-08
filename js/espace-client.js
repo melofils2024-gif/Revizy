@@ -43,6 +43,7 @@
   function appliquerTheme(sombre) {
     document.body.classList.toggle('theme-dark', !!sombre);
     document.documentElement.classList.toggle('theme-dark', !!sombre);
+    document.documentElement.style.colorScheme = sombre ? 'dark' : 'light';
     try { localStorage.setItem(THEME_KEY, sombre ? 'dark' : 'light'); } catch (_) {}
     const btn = $('#themeToggleBtn');
     if (btn) btn.textContent = sombre ? 'Désactiver' : 'Activer';

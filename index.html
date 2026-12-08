@@ -998,6 +998,13 @@
         <div><i data-lucide="bot"></i> <span data-i18n="chat.titre">Assistant Revisy AI</span></div>
         <button class="chat-close" onclick="toggleChatbot()">✕</button>
       </div>
+      <!-- Tuteurs IA : Auto choisit selon la matière, Général répond à tout. -->
+      <div class="chat-tutors" role="group" aria-label="Choix du tuteur IA">
+        <button type="button" class="chat-tutor-btn is-active" data-tuteur="auto" aria-pressed="true" onclick="choisirTuteurChat('auto')">Auto</button>
+        <button type="button" class="chat-tutor-btn" data-tuteur="general" aria-pressed="false" onclick="choisirTuteurChat('general')">Général</button>
+        <button type="button" class="chat-tutor-btn" data-tuteur="sciences" aria-pressed="false" onclick="choisirTuteurChat('sciences')">Sciences</button>
+        <button type="button" class="chat-tutor-btn" data-tuteur="lettres" aria-pressed="false" onclick="choisirTuteurChat('lettres')">Lettres</button>
+      </div>
       <div id="chatbotMessages" class="chatbot-messages">
         <div class="msg bot" data-i18n="chat.bienvenue">Salut ! 👋 Bloqué sur un exercice ou une question ? Pose-moi ton problème !</div>
       </div>

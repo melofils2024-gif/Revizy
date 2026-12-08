@@ -2211,11 +2211,6 @@ body.theme-dark [style*="background" i][style*="white" i] {
   background-image: none !important;
   color: #f4f7fc !important;
 }
-body.theme-dark [style*="background" i][style*="#fff" i] [style*="color:" i],
-body.theme-dark [style*="background" i][style*="white" i] [style*="color:" i],
-body.theme-dark [style*="background" i][style*="rgba(255, 255, 255" i] [style*="color:" i] {
-  color: #e3eaf4 !important;
-}
 
 /* Texte, titres et aides : contraste clair et stable pour une lecture confortable. */
 body.theme-dark p,
@@ -2247,17 +2242,39 @@ body.theme-dark .client-section h2,
 body.theme-dark .client-section h3 {
   color: #f5f8fc;
 }
-body.theme-dark [style*="color:#0f172a"],
-body.theme-dark [style*="color: #0f172a"],
-body.theme-dark [style*="color:#1e293b"],
-body.theme-dark [style*="color: #1e293b"],
-body.theme-dark [style*="color:#334155"],
-body.theme-dark [style*="color: #334155"],
-body.theme-dark [style*="color:#475569"],
-body.theme-dark [style*="color: #475569"],
-body.theme-dark [style*="color:#64748b"],
-body.theme-dark [style*="color: #64748b"] {
+/* Texte dont la couleur est écrite en style inline : gris et accents sombres
+   deviennent illisibles sur une carte passée en sombre. Deux précautions :
+   - on ne retouche que les éléments SANS fond inline, sinon un badge coloré
+     perd son texte sombre et devient illisible ;
+   - on n'utilise pas `[style*="color:"]`, qui correspondrait aussi à
+     `border-color:` (le texte d'un bouton vert basculait en vert clair). */
+body.theme-dark :is(
+  [style^="color:#0f172a"], [style*=" color:#0f172a"],
+  [style^="color:#1a202c"], [style*=" color:#1a202c"],
+  [style^="color:#1e293b"], [style*=" color:#1e293b"],
+  [style^="color:#334155"], [style*=" color:#334155"],
+  [style^="color:#475569"], [style*=" color:#475569"],
+  [style^="color:#64748b"], [style*=" color:#64748b"]
+):not([style*="background"]) {
   color: #d5deea !important;
+}
+body.theme-dark :is(
+  [style^="color:#1e40af"], [style*=" color:#1e40af"],
+  [style^="color:#1d4ed8"], [style*=" color:#1d4ed8"],
+  [style^="color:#2563eb"], [style*=" color:#2563eb"]
+):not([style*="background"]) {
+  color: #9ec5ff !important;
+}
+body.theme-dark :is(
+  [style^="color:#15803d"], [style*=" color:#15803d"],
+  [style^="color:#16a34a"], [style*=" color:#16a34a"]
+):not([style*="background"]) {
+  color: #86efac !important;
+}
+body.theme-dark :is(
+  [style^="color:#b45309"], [style*=" color:#b45309"]
+):not([style*="background"]) {
+  color: #fcd34d !important;
 }
 
 /* Boutons, onglets et liens gardent une couleur d'accent lisible. */
@@ -3118,3 +3135,82 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
   .home-stats-grid { grid-template-columns: 1fr; }
   .theme-toggle-label { display: none; }
 }
+
+/* ---------- Chatbot : deux tuteurs IA ------------------------------ */
+
+/* Le choix du tuteur reste visible en haut du chat : l'élève sait toujours
+   laquelle des deux IA répond, et peut imposer l'autre. */
+.chat-tutors {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 8px 12px;
+  border-bottom: 1px solid #dbe4f0;
+  background: #f8fbff;
+}
+.chat-tutor-btn {
+  min-height: 30px;
+  padding: 4px 10px;
+  border: 1px solid #cbd5e1;
+  border-radius: 999px;
+  background: #fff;
+  color: #334155;
+  font: inherit;
+  font-size: .78rem;
+  font-weight: 700;
+  line-height: 1.2;
+  cursor: pointer;
+}
+.chat-tutor-btn:hover { border-color: #93c5fd; }
+.chat-tutor-btn.is-active {
+  border-color: #2563eb;
+  background: #2563eb;
+  color: #fff;
+}
+.chat-tutor-tag {
+  margin-bottom: 6px;
+  font-size: .7rem;
+  font-weight: 800;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+  color: #1d4ed8;
+}
+body.theme-dark .chat-tutors { background: #202d3e; border-color: #506176; }
+body.theme-dark .chat-tutor-btn { border-color: #5a6f89; background: #2b394d; color: #e2e8f0; }
+body.theme-dark .chat-tutor-btn:hover { border-color: #86b7ff; }
+body.theme-dark .chat-tutor-btn.is-active { border-color: #78adf4; background: #2563eb; color: #fff; }
+body.theme-dark .chat-tutor-tag { color: #9ec5ff; }
+
+/* Illustrations du chat : un bouton par réponse, l'image s'insère dessous. */
+.chat-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.chat-illustrate-btn {
+  min-height: 30px;
+  padding: 4px 10px;
+  border: 1px solid #cbd5e1;
+  border-radius: 999px;
+  background: #fff;
+  color: #334155;
+  font: inherit;
+  font-size: .76rem;
+  font-weight: 700;
+  line-height: 1.2;
+  cursor: pointer;
+}
+.chat-illustrate-btn:hover:not(:disabled) { border-color: #93c5fd; background: #eff6ff; }
+.chat-illustrate-btn:disabled { opacity: .65; cursor: progress; }
+.chat-illustration { margin-top: 10px; }
+.chat-illustration-img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border: 1px solid #dbe4f0;
+  border-radius: 12px;
+  background: #fff;
+}
+.chat-illustration-legende { margin-top: 4px; font-size: .72rem; color: #64748b; }
+.chat-illustration-status { font-size: .8rem; color: #64748b; }
+body.theme-dark .chat-illustrate-btn { border-color: #5a6f89; background: #2b394d; color: #e2e8f0; }
+body.theme-dark .chat-illustrate-btn:hover:not(:disabled) { border-color: #86b7ff; background: #33475e; }
+body.theme-dark .chat-illustration-img { border-color: #475569; }
+body.theme-dark .chat-illustration-legende,
+body.theme-dark .chat-illustration-status { color: #b9c7d9; }

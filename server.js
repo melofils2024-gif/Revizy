@@ -184,6 +184,8 @@ function isRateLimited(req) {
 // Rate limiting plus strict pour les endpoints sensibles (IA, paiements, auth)
 const SENSITIVE_RATE_LIMIT = {
   '/v1/ai/chat': { max: 10, window: 60 * 1000 },
+  // Une image coûte beaucoup plus cher qu'une réponse : plafond plus serré.
+  '/v1/ai/image': { max: 4, window: 60 * 1000 },
   '/v1/ai/generate-course': { max: 5, window: 60 * 1000 },
   '/v1/ai/program-outline': { max: 5, window: 60 * 1000 },
   '/v1/ai/quiz-bank': { max: 5, window: 60 * 1000 },
@@ -383,6 +385,21 @@ const GEMINI_FALLBACK_MODELS = String(
   .split(',')
   .map(name => name.trim())
   .filter(Boolean);
+// Modèle d'illustration : c'est lui qui dessine les schémas demandés par
+// l'élève. Les modèles d'image ont leur propre quota, souvent nul sur l'offre
+// gratuite ; quand aucun ne répond, on bascule sur un schéma SVG produit par
+// le modèle de texte (voir callGeminiImage / handleAiImage).
+const GEMINI_MODEL_IMAGE = process.env.GEMINI_MODEL_IMAGE || 'gemini-3.1-flash-image';
+const GEMINI_IMAGE_FALLBACK_MODELS = String(
+  process.env.GEMINI_IMAGE_FALLBACK_MODELS
+    || 'gemini-3.1-flash-lite-image,gemini-2.5-flash-image,gemini-3-pro-image'
+)
+  .split(',')
+  .map(name => name.trim())
+  .filter(Boolean);
+// Modèle de texte chargé de dessiner un schéma SVG quand aucune image n'est
+// disponible (quota d'image épuisé ou absent de l'offre gratuite).
+const GEMINI_MODEL_SCHEMA = process.env.GEMINI_MODEL_SCHEMA || GEMINI_MODEL;
 const courseCache = new Map();
 // Cache mémoire : le cache disque (plus bas) est le vrai filet de sécurité.
 // 12 h ici évitent de régénérer un cours déjà payé en quota après 30 min.
@@ -444,6 +461,10 @@ const AI_BUDGET_PAR_MODELE_LITE = Number(process.env.AI_BUDGET_PAR_MODELE_LITE) 
 // Le diagnostic IA consomme lui aussi du quota : budget séparé et réduit.
 const AI_BUDGET_SANTE = Number(process.env.AI_BUDGET_SANTE) || 12;
 const AI_BUDGET_SANTE_PAR_MODELE = Number(process.env.AI_BUDGET_SANTE_PAR_MODELE) || 3;
+// Illustrations : chaque image coûte cher et les modèles d'image ont un quota
+// très serré. On plafonne séparément, sur une fenêtre courte.
+const AI_BUDGET_IMAGES = Number(process.env.AI_BUDGET_IMAGES) || 6;
+const AI_BUDGET_IMAGES_PAR_MODELE = Number(process.env.AI_BUDGET_IMAGES_PAR_MODELE) || 2;
 
 // Un budget par clé API : chaque clé a son propre quota Google.
 const budgetsIA = new Map();
@@ -462,6 +483,12 @@ const budgetIASante = new BudgetQuota({
   budgetParModele: AI_BUDGET_SANTE_PAR_MODELE,
   budgetParModeleLite: AI_BUDGET_SANTE_PAR_MODELE
 });
+const budgetIAImages = new BudgetQuota({
+  budgetTotal: AI_BUDGET_IMAGES,
+  budgetParModele: AI_BUDGET_IMAGES_PAR_MODELE,
+  budgetParModeleLite: AI_BUDGET_IMAGES_PAR_MODELE + 1,
+  fenetreMs: 10 * 60 * 1000
+});
 
 // Cache durable sur disque : survit au redémarrage de l'instance, là où
 // le cache mémoire est perdu à chaque redémarrage du plan gratuit Render.
@@ -473,6 +500,78 @@ const cacheDisque = new CacheDisque(process.env.AI_CACHE_DIR || path.join(__dirn
 // Clés API disponibles : la seconde est utile en secours (quota ou clé révoquée).
 const GEMINI_API_KEYS = [process.env.GEMINI_API_KEY, process.env.GEMINI_API_KEY_2]
   .filter(key => key && key !== 'cle_api_gemini_reelle');
+
+// ── Tuteurs IA : un généraliste, deux spécialistes ───────────────────
+// Le chatbot ne répond plus avec une consigne unique : chaque tuteur a sa
+// méthode pédagogique et son modèle de tête. Un modèle saturé (quota gratuit)
+// fait basculer callGemini sur la chaîne de secours, donc un tuteur reste
+// utile même quand son modèle dédié est épuisé.
+const TUTEURS_IA = {
+  sciences: {
+    id: 'sciences',
+    nom: 'Tuteur Sciences',
+    matieres: 'Maths · Physique-Chimie · SVT',
+    // Modèle rapide et large en quota ; GEMINI_MODEL_SCIENCES permet de
+    // passer sur un Flash standard si le quota le permet (20 req/jour).
+    modele: process.env.GEMINI_MODEL_SCIENCES || 'gemini-3.5-flash-lite',
+    consigne: [
+      'Tu es le tuteur SCIENCES de Revisy (mathématiques, physique-chimie, SVT, technologie).',
+      'Méthode imposée : rappelle la propriété ou la formule du cours utilisée, pose les données avec leurs unités, écris la formule littérale avant tout calcul, puis le calcul détaillé, et termine par le résultat avec son unité et un contrôle de vraisemblance.',
+      'Numérote les étapes, décris les schémas en texte et signale les erreurs classiques de l’élève.',
+      'Si la question relève des lettres, des langues ou des sciences humaines, réponds brièvement et invite à utiliser le Tuteur Lettres.'
+    ].join(' ')
+  },
+  general: {
+    id: 'general',
+    nom: 'Tuteur Revisy',
+    matieres: 'Toutes matières',
+    // Tuteur polyvalent : c'est lui qui prend les questions qui ne relèvent
+    // ni des sciences ni des lettres (méthode de travail, orientation,
+    // culture générale, question administrative sur le site).
+    modele: process.env.GEMINI_MODEL_GENERAL || GEMINI_MODEL,
+    consigne: [
+      'Tu es le tuteur GÉNÉRALISTE de Revisy : tu réponds clairement et efficacement à tout type de question d’un apprenant, quelle que soit la matière ou la nature de la demande.',
+      'Méthode imposée : reformule la question en une phrase, donne la réponse directe en premier, puis l’explication courte (3 à 6 points numérotés, du plus important au plus fin), un exemple concret adapté au pays de l’élève, et une phrase de conclusion actionnable (ce qu’il doit retenir ou faire ensuite).',
+      'Sois précis et sourcé quand un fait est daté, chiffré ou réglementaire ; si l’information peut avoir changé, dis-le. N’invente jamais une donnée.',
+      'Si la question demande un calcul détaillé, une dissertation ou un commentaire de texte, réponds à l’essentiel puis invite à utiliser le Tuteur Sciences ou le Tuteur Lettres.'
+    ].join(' ')
+  },
+  lettres: {
+    id: 'lettres',
+    nom: 'Tuteur Lettres',
+    matieres: 'Français · Philosophie · Histoire',
+    modele: process.env.GEMINI_MODEL_LETTRES || 'gemini-3.1-flash-lite',
+    consigne: [
+      'Tu es le tuteur LETTRES et SCIENCES HUMAINES de Revisy (français, philosophie, histoire-géographie, anglais, économie, comptabilité).',
+      'Méthode imposée : selon la demande, propose une problématique et un plan (introduction, deux ou trois parties, conclusion), des arguments illustrés par des exemples ou des citations exactes, et la méthode de l’exercice (dissertation, commentaire, étude de document, sujet d’invention).',
+      'En histoire, date les faits et distingue causes, acteurs et conséquences. En langue, donne la règle, un exemple correct et le piège à éviter.',
+      'Si la question relève des sciences exactes, réponds brièvement et invite à utiliser le Tuteur Sciences.'
+    ].join(' ')
+  }
+};
+
+const MOTS_TUTEUR_SCIENCES = ['math', 'maths', 'physique', 'chimie', 'svt', 'biologie', 'geometrie', 'thales', 'pythagore', 'derivee', 'integrale', 'fonction', 'equation', 'vecteur', 'probabilite', 'statistique', 'mecanique', 'electricite', 'atome', 'molecule', 'cellule', 'genetique', 'photosynthese', 'energie', 'force', 'masse', 'vitesse', 'technologie'];
+const MOTS_TUTEUR_LETTRES = ['francais', 'litterature', 'philosophie', 'philo', 'dissertation', 'commentaire', 'poeme', 'poesie', 'roman', 'theatre', 'argumentation', 'histoire', 'geographie', 'colonisation', 'revolution', 'anglais', 'english', 'economie', 'comptabilite', 'droit', 'auteur', 'citation'];
+
+function normaliserPourTuteur(texte) {
+  return ' ' + String(texte || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ') + ' ';
+}
+
+/** Choisit le tuteur le plus pertinent d'après la question (généraliste si aucun mot-clé). */
+function tuteurDetecte(prompt, niveau) {
+  const texte = normaliserPourTuteur(prompt) + normaliserPourTuteur(niveau);
+  const compte = mots => mots.reduce((n, mot) => n + (texte.includes(mot) ? 1 : 0), 0);
+  const sciences = compte(MOTS_TUTEUR_SCIENCES);
+  const lettres = compte(MOTS_TUTEUR_LETTRES);
+  // Aucun mot-clé reconnu : le tuteur généraliste répond, plutôt que de
+  // forcer une spécialité au hasard.
+  if (!sciences && !lettres) return TUTEURS_IA.general;
+  return lettres > sciences ? TUTEURS_IA.lettres : TUTEURS_IA.sciences;
+}
+
+function tuteurDemande(valeur, prompt, niveau) {
+  return TUTEURS_IA[String(valeur || '').toLowerCase()] || tuteurDetecte(prompt, niveau);
+}
 
 // Quand Google signale une clé invalide, onarrête de marteler l'API pendant un moment
 // et on répond tout de suite avec un message clair au lieu d'une fausse "panne".
@@ -502,11 +601,10 @@ const GEMINI_TIMEOUT_CHAT_MS = Number(process.env.GEMINI_TIMEOUT_CHAT_MS) || 250
 const GEMINI_TIMEOUT_COURSE_MS = Number(process.env.GEMINI_TIMEOUT_COURSE_MS) || 110000;
 
 async function callGemini(requestBody, timeoutMs = GEMINI_TIMEOUT_CHAT_MS, totalBudgetMs = timeoutMs * 2, options = {}) {
-  // 1 essai sur le modèle principal (le plus rapide), puis 1 essai sur le secours.
-  const plans = [
-    { model: GEMINI_MODEL, attempts: 1 },
-    ...GEMINI_FALLBACK_MODELS.map(model => ({ model, attempts: 1 }))
-  ].filter(plan => plan.model);
+  // Le modèle du tuteur demandé passe en premier, puis le modèle principal et
+  // la chaîne de secours (dédupliqués).
+  const plans = Array.from(new Set([options.model, GEMINI_MODEL, ...GEMINI_FALLBACK_MODELS].filter(Boolean)))
+    .map(model => ({ model, attempts: 1 }));
 
   let lastStatus = 0;
   let lastData = null;
@@ -621,6 +719,115 @@ async function callGemini(requestBody, timeoutMs = GEMINI_TIMEOUT_CHAT_MS, total
     data: lastData,
     invalidKey: invalidKeyCount > 0 && invalidKeyCount >= GEMINI_API_KEYS.length
   };
+}
+
+/**
+ * Demande une image pédagogique au modèle d'illustration.
+ *
+ * Les modèles d'image ne partagent pas le quota du chat : budget et chaîne de
+ * modèles séparés (GEMINI_MODEL_IMAGE puis GEMINI_IMAGE_FALLBACK_MODELS).
+ * Aucun repli sur un modèle de texte ici : l'appelant décide (schéma SVG).
+ *
+ * @returns {Promise<{ok:boolean, image?:{mimeType:string,data:string}, text?:string, model?:string, status?:number, invalidKey?:boolean, quotaExhausted?:boolean}>}
+ */
+async function callGeminiImage(requestBody, timeoutMs = 60000) {
+  const plans = Array.from(new Set([GEMINI_MODEL_IMAGE, ...GEMINI_IMAGE_FALLBACK_MODELS].filter(Boolean)));
+  let lastStatus = 0;
+  let lastData = null;
+  let invalidKeyCount = 0;
+  let quotaBloque = true;
+  let tentatives = 0;
+
+  for (const apiKey of GEMINI_API_KEYS) {
+    let cleRefusee = false;
+    for (const model of plans) {
+      const autorisation = budgetIAImages.autorise(model);
+      if (!autorisation.ok) {
+        console.warn(`Gemini image: ${autorisation.raison} — modèle ${model} ignoré`);
+        continue;
+      }
+      quotaBloque = false;
+      tentatives++;
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), timeoutMs);
+      try {
+        const response = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(requestBody),
+            signal: controller.signal
+          }
+        );
+        const data = await response.json();
+        if (response.ok && data.candidates && data.candidates[0]) {
+          const parts = data.candidates[0].content?.parts || [];
+          const imagePart = parts.find(p => p && p.inlineData && /^image\//.test(String(p.inlineData.mimeType || '')));
+          const texte = parts.filter(p => p && p.text && !p.thought).map(p => p.text).join(' ').trim();
+          if (imagePart) {
+            return {
+              ok: true,
+              image: { mimeType: imagePart.inlineData.mimeType, data: imagePart.inlineData.data },
+              text: texte,
+              model
+            };
+          }
+          // Réponse texte seule : ce modèle ne produit pas d'image ici.
+          lastStatus = response.status;
+          lastData = data;
+          continue;
+        }
+
+        lastStatus = response.status;
+        lastData = data;
+        if (isInvalidKeyError(response.status, data)) {
+          cleRefusee = true;
+          invalidKeyCount++;
+          break;
+        }
+      } catch (error) {
+        lastStatus = 0;
+        lastData = { error: { code: 0, message: error.message } };
+        console.error(`Gemini image ${model} : ${error.message}`);
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+    if (cleRefusee) {
+      if (invalidKeyCount >= GEMINI_API_KEYS.length) {
+        aiKeyBlockedUntil = Date.now() + AI_KEY_BLOCK_MS;
+        console.error(`Gemini image: toutes les clés API refusées (${lastStatus}) — accès IA suspendu ${AI_KEY_BLOCK_MS / 60000} min`);
+      }
+      continue;
+    }
+  }
+
+  return {
+    ok: false,
+    status: lastStatus,
+    data: lastData,
+    invalidKey: invalidKeyCount > 0 && invalidKeyCount >= GEMINI_API_KEYS.length,
+    quotaExhausted: quotaBloque && !tentatives
+  };
+}
+
+/**
+ * Isole un SVG valide dans une réponse de modèle (souvent entourée de ```).
+ * Le SVG est ensuite affiché dans une <img> : les scripts y sont inertes,
+ * mais on retire tout de même scripts, cadres et références externes.
+ */
+function extraireSvg(texte) {
+  const source = String(texte || '');
+  const debut = source.indexOf('<svg');
+  const fin = source.lastIndexOf('</svg>');
+  if (debut < 0 || fin < debut) return '';
+  return source
+    .slice(debut, fin + 6)
+    .replace(/<\s*(script|foreignObject|iframe|object|embed|use)[\s\S]*?<\s*\/\s*\1\s*>/gi, '')
+    .replace(/<\s*(script|foreignObject|iframe|object|embed|image|use)\b[^>]*>/gi, '')
+    .replace(/\son\w+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, '')
+    .replace(/\s(href|xlink:href)\s*=\s*("[^"]*"|'[^']*')/gi, '');
 }
 
 const MIME = {
@@ -3610,6 +3817,114 @@ function chatHistory(raw) {
   return alternated.map(turn => ({ role: turn.role, parts: [{ text: turn.text }] }));
 }
 
+/**
+ * Illustration d'une réponse : produit une image (schéma de manuel) sur la
+ * question de l'élève. Deux étages :
+ *   1. le modèle d'image (GEMINI_MODEL_IMAGE) dessine une vraie illustration ;
+ *   2. s'il n'est pas disponible (quota gratuit souvent nul), le modèle de
+ *      texte dessine un schéma SVG — même usage, service jamais interrompu.
+ * La réponse contient une data-URL directement affichable par le chat.
+ */
+async function handleAiImage(req, res) {
+  let body;
+  try {
+    body = await readJsonBody(req);
+  } catch (error) {
+    sendJson(res, 400, { success: false, error: 'JSON invalide' });
+    return;
+  }
+
+  const ctx = contextFromRequest(req, body);
+  const sujet = cleanText(body.prompt || body.question, 600);
+  const niveau = cleanText(body.niveau || `Terminale BAC ${ctx.nom}`, 100);
+
+  if (!sujet) {
+    sendJson(res, 400, { success: false, error: 'Sujet de l’illustration requis' });
+    return;
+  }
+  if (!GEMINI_API_KEYS.length) {
+    sendJson(res, 503, { success: false, code: 'AI_NOT_CONFIGURED', error: 'GEMINI_API_KEY non configurée' });
+    return;
+  }
+  if (isAiKeyBlocked()) {
+    sendJson(res, 503, { success: false, code: 'AI_KEY_INVALID', error: 'Service IA indisponible (clé API refusée par Google)' });
+    return;
+  }
+
+  // Consigne commune : une image de manuel scolaire, légendée dans la langue
+  // de l'élève, sans texte parasite ni logo.
+  const consigneImage = [
+    `Illustration pédagogique pour un élève de ${niveau} (${ctx.nom}) sur : ${sujet}.`,
+    'Style : schéma de manuel scolaire, traits nets, couleurs sobres, fond blanc, composition centrée et très lisible.',
+    'Toutes les légendes et annotations sont écrites en français correctement orthographié, en petit nombre et sans faute.',
+    'Pas de filigrane, pas de logo, pas de cadre décoratif, pas de texte inutile.',
+    instructionLangue(ctx)
+  ].join('\n');
+
+  try {
+    const resultat = await callGeminiImage({
+      contents: [{ role: 'user', parts: [{ text: consigneImage }] }],
+      generationConfig: { responseModalities: ['IMAGE'] }
+    });
+
+    if (resultat.ok && resultat.image) {
+      sendJson(res, 200, {
+        success: true,
+        source: 'image',
+        modele: resultat.model,
+        image: `data:${resultat.image.mimeType};base64,${resultat.image.data}`,
+        legende: resultat.text || ''
+      });
+      return;
+    }
+
+    // Repli : un schéma SVG dessiné par le modèle de texte.
+    const consigneSvg = [
+      `Dessine un schéma explicatif pédagogique sur : ${sujet}, pour un élève de ${niveau} (${ctx.nom}).`,
+      'Réponds UNIQUEMENT par le code SVG, sans commentaire, sans bloc markdown.',
+      'Contraintes : racine <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 400" width="640" height="400">, fond blanc, formes simples (rect, circle, line, path, polygon, text), police sans-serif, couleurs sobres.',
+      'Ajoute un titre court en haut et des légendes en français correctement orthographié. Aucun script, aucune image externe, aucun lien.',
+      'Le schéma doit être juste et lisible : privilégie la clarté à la décoration.'
+    ].join('\n');
+    const svgResult = await callGemini({
+      contents: [{ role: 'user', parts: [{ text: consigneSvg }] }],
+      generationConfig: { temperature: 0.3, maxOutputTokens: 3000 }
+    }, undefined, undefined, { model: GEMINI_MODEL_SCHEMA });
+
+    const svgTexte = (svgResult.data && svgResult.data.candidates?.[0]?.content?.parts || [])
+      .filter(part => part && part.text && !part.thought)
+      .map(part => part.text)
+      .join('');
+    const svg = svgResult.ok ? extraireSvg(svgTexte) : '';
+
+    if (svg) {
+      sendJson(res, 200, {
+        success: true,
+        source: 'svg',
+        modele: svgResult.model || GEMINI_MODEL_SCHEMA,
+        image: `data:image/svg+xml;base64,${Buffer.from(svg, 'utf8').toString('base64')}`,
+        legende: 'Schéma généré à partir de la réponse'
+      });
+      return;
+    }
+
+    if (resultat.invalidKey || svgResult.invalidKey) {
+      sendJson(res, 503, { success: false, code: 'AI_KEY_INVALID', error: 'Service IA indisponible (clé API refusée par Google)' });
+      return;
+    }
+    console.error('Illustration indisponible', resultat.status, JSON.stringify(resultat.data || {}).slice(0, 400));
+    sendJson(res, 503, {
+      success: false,
+      code: 'AI_IMAGE_QUOTA',
+      quotaExhausted: true,
+      error: 'Illustration momentanément indisponible (quota d’images atteint) : la réponse écrite reste disponible.'
+    });
+  } catch (error) {
+    console.error('Erreur illustration IA:', error.message);
+    sendJson(res, 502, { success: false, error: 'Illustration indisponible' });
+  }
+}
+
 async function handleChat(req, res) {
   let body;
   try {
@@ -3622,6 +3937,8 @@ async function handleChat(req, res) {
   const ctx = contextFromRequest(req, body);
   const prompt = cleanText(body.prompt, 1000);
   const niveau = cleanText(body.niveau || `Terminale BAC ${ctx.nom}`, 100);
+  // « tuteur » impose un spécialiste ; sinon on route selon la matière.
+  const tuteur = tuteurDemande(body.tuteur, prompt, niveau);
 
   if (!prompt) {
     sendJson(res, 400, { success: false, error: 'Prompt requis' });
@@ -3652,7 +3969,10 @@ Règles pédagogiques à respecter :
 4. Reste TOUJOURS strictement fidèle au programme scolaire officiel ${ctx.textes.paysLocution}.
 5. Écris les formules en texte simple lisible (x², √, ×, ÷, ≤, π, fractions a/b), sans LaTeX ni symboles $, et sans tableaux.
 6. Si la question n'a aucun rapport avec les études ou le site Revisy, ramène poliment l'élève vers ses révisions.
-${instructionLangue(ctx)}`;
+${instructionLangue(ctx)}
+
+Tu endosses maintenant le rôle de ${tuteur.nom} (${tuteur.matieres}).
+${tuteur.consigne}`;
 
     const result = await callGemini({
       systemInstruction: { parts: [{ text: systemPrompt }] },
@@ -3664,7 +3984,7 @@ ${instructionLangue(ctx)}`;
         temperature: 0.5,
         maxOutputTokens: 1500
       }
-    });
+    }, undefined, undefined, { model: tuteur.modele });
 
     const data = result.data;
     const replyText = (data && data.candidates?.[0]?.content?.parts || [])
@@ -3672,10 +3992,13 @@ ${instructionLangue(ctx)}`;
       .map(part => part.text)
       .join('')
       .trim();
+    // Le front affiche le tuteur qui a répondu (deux IA spécialisées).
+    const identiteTuteur = { id: tuteur.id, nom: tuteur.nom, matieres: tuteur.matieres };
+    const modeleUtilise = result.model || tuteur.modele;
     if (result.ok && replyText) {
-      sendJson(res, 200, { success: true, reply: replyText });
+      sendJson(res, 200, { success: true, reply: replyText, tuteur: identiteTuteur, modele: modeleUtilise });
     } else if (result.ok) {
-      sendJson(res, 200, { success: true, reply: "Je ne peux pas répondre à cette question. Reformule-la ou pose-moi une question sur tes cours." });
+      sendJson(res, 200, { success: true, reply: "Je ne peux pas répondre à cette question. Reformule-la ou pose-moi une question sur tes cours.", tuteur: identiteTuteur, modele: modeleUtilise });
     } else if (result.invalidKey) {
       sendJson(res, 503, { success: false, code: 'AI_KEY_INVALID', error: 'Service IA indisponible (clé API refusée par Google)' });
     } else if (result.quotaExhausted) {
@@ -7659,6 +7982,15 @@ async function route(req, res) {
       return;
     }
     return handleChat(req, res);
+  }
+
+  if (req.method === 'POST' && requestPath === '/v1/ai/image') {
+    if (isSensitiveRateLimited(req, requestPath)) {
+      res.writeHead(429, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ success: false, code: 'CHAT_RATE_LIMIT', error: 'Trop d’illustrations en peu de temps. Patiente un moment.' }));
+      return;
+    }
+    return handleAiImage(req, res);
   }
 
   if (requestPath === '/v1/ai/health') {

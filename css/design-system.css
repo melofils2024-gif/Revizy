@@ -7,6 +7,11 @@
   --ds-primary-600: #2563eb;
   --ds-primary-700: #1d4ed8;
   --ds-primary-800: #1e40af;
+  /* Texte/icône accentués sur fond doux (navigation active, onglet actif) :
+     distinct de --ds-primary-700 qui sert de fond au survol des boutons. */
+  --ds-primary-strong: #1d4ed8;
+  /* Couleur des liens : plus claire en thème sombre pour rester lisible. */
+  --ds-link: var(--ds-primary-600);
   --ds-secondary-500: #0ea5e9;
   --ds-accent-500: #8b5cf6;
   /* Neutrals */
@@ -85,7 +90,7 @@ body {
   background: var(--ds-bg);
   -webkit-font-smoothing: antialiased;
 }
-a { color: var(--ds-primary-600); text-decoration: none; }
+a { color: var(--ds-link); text-decoration: none; }
 a:hover { text-decoration: underline; }
 img { max-width: 100%; display: block; }
 button, input, select, textarea { font: inherit; }
@@ -137,7 +142,7 @@ button, input, select, textarea { font: inherit; }
   transition: background var(--ds-transition), color var(--ds-transition);
 }
 .nav-item:hover { background: var(--ds-surface-alt); text-decoration: none; }
-.nav-item.active { background: var(--ds-primary-50); color: var(--ds-primary-700); font-weight: 600; }
+.nav-item.active { background: var(--ds-primary-50); color: var(--ds-primary-strong); font-weight: 600; }
 .space-admin .nav-item.active { background: #e2e8f0; color: #0f172a; }
 .nav-item .nav-icon { width: 20px; text-align: center; color: inherit; opacity: .9; }
 .nav-badge { margin-left: auto; font-size: var(--ds-fs-xs); padding: 2px 8px; border-radius: 999px; background: var(--ds-surface-alt); color: var(--ds-text-muted); border: 1px solid var(--ds-border); }
@@ -271,3 +276,60 @@ button, input, select, textarea { font: inherit; }
   .topbar-right .user-chip > span:last-child { display: none; }
   .topbar-right .btn { padding: 8px 10px; }
 }
+
+/* ---------- Thème sombre (espace élève, administration) ----------
+   Les composants du design system ne connaissent que des tokens : en
+   basculant les neutres, cartes, tableaux, champs et textes secondaires
+   suivent le thème sans règle dédiée. Le mode sombre était jusqu'ici absent
+   de l'espace élève : le bouton changeait de libellé sans rien changer. */
+body.theme-dark,
+html.theme-dark {
+  --ds-bg: #151e2b;
+  --ds-surface: #1d2938;
+  --ds-surface-alt: #253345;
+  --ds-border: #39495e;
+  --ds-border-strong: #54677f;
+  --ds-text: #eef3fa;
+  --ds-text-muted: #b9c7d9;
+  --ds-primary-50: #243349;
+  --ds-primary-100: #2c4058;
+  /* --ds-primary-700 garde sa valeur sombre : c'est le fond du survol des
+     boutons (un bleu clair y rendait le texte blanc illisible). */
+  --ds-primary-strong: #a8ccff;
+  --ds-link: #9ec5ff;
+  --ds-success-bg: #123523;
+  --ds-warning-bg: #3a2a10;
+  --ds-danger-bg: #3c1a1c;
+  --ds-info-bg: #102f45;
+  --ds-shadow-sm: 0 1px 2px rgba(0, 0, 0, .3);
+  --ds-shadow-md: 0 8px 24px rgba(0, 0, 0, .35);
+  background-color: var(--ds-bg);
+  color: var(--ds-text);
+  color-scheme: dark;
+}
+
+.theme-dark .topbar { background: rgba(21, 30, 43, .92); }
+.theme-dark .input,
+.theme-dark .select,
+.theme-dark .textarea { background: var(--ds-surface); }
+.theme-dark .table tr:hover td { background: var(--ds-surface-alt); }
+.theme-dark .progress { background: #33475e; }
+.theme-dark .nav-item.active { background: var(--ds-primary-100); color: #dbeafe; }
+.theme-dark.space-admin .nav-item.active { background: #33475e; color: #f1f5f9; }
+.theme-dark.space-admin .btn-primary { background: #3b4c63; }
+.theme-dark.space-admin .btn-primary:hover { background: #4a5d75; }
+/* Survol des boutons primaires : léger éclaircissement en thème sombre. */
+.theme-dark .btn-primary:hover { background: #2f6fe8; }
+.theme-dark .btn-primary:active { background: #2560d0; }
+.theme-dark .btn-secondary:hover { background: var(--ds-surface-alt); border-color: var(--ds-primary-500); }
+.theme-dark .btn-ghost:hover { background: var(--ds-surface-alt); color: var(--ds-text); }
+
+/* Pastilles et bandeaux : les fonds restent doux, le texte passe en clair. */
+.theme-dark .badge-success { color: #86efac; border-color: #1f6f45; }
+.theme-dark .badge-warning { color: #fcd34d; border-color: #8a5a15; }
+.theme-dark .badge-danger { color: #fca5a5; border-color: #7f2a2a; }
+.theme-dark .badge-info { color: #7dd3fc; border-color: #1f6e8f; }
+.theme-dark .alert-success { color: #86efac; border-color: #1f6f45; }
+.theme-dark .alert-warning { color: #fcd34d; border-color: #8a5a15; }
+.theme-dark .alert-danger { color: #fca5a5; border-color: #7f2a2a; }
+.theme-dark .alert-info { color: #7dd3fc; border-color: #1f6e8f; }

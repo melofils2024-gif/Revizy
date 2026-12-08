@@ -620,3 +620,31 @@
 /* La couche décorative reste derrière l'application, sinon ses halos
    teintent les cartes de l'espace élève sur mobile comme sur desktop. */
 .app-shell { position: relative; z-index: 1; }
+
+/* ---------- Thème sombre ------------------------------------------
+   Cette couche est aussi chargée sur l'espace élève, qui n'a pas style.css :
+   les surfaces chaudes ont donc ici leur version sombre. */
+body.theme-dark {
+  --emo-warm-1: #3a2a20;
+  --emo-warm-2: #3a2130;
+  --emo-warm-3: #232b45;
+  --emo-ink: #ffe1bd;
+}
+body.theme-dark .emo-hero-note,
+body.theme-dark .human-eyebrow { border-color: rgba(244, 114, 182, .35); }
+body.theme-dark .human-photo {
+  border-color: rgba(244, 114, 182, .28);
+  box-shadow: 0 18px 40px rgba(0, 0, 0, .35);
+}
+body.theme-dark .human-photo figcaption {
+  background: linear-gradient(135deg, #3a2a20, #3a2130);
+  color: #ffd9b0;
+}
+body.theme-dark .human-card {
+  border-color: #3d4d63;
+  background: linear-gradient(180deg, #223042, #2a2433);
+}
+body.theme-dark .human-card h3 { color: #eef3fa; }
+body.theme-dark .human-card p,
+body.theme-dark .human-signature { color: #c7d3e2; }
+body.theme-dark .human-signature a { color: #fda4af; }

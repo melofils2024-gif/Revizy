@@ -11,7 +11,7 @@
 .user-chip { display: inline-flex; align-items: center; gap: 8px; padding: 6px 10px; border-radius: 999px; background: var(--ds-surface-alt); border: 1px solid var(--ds-border); font-size: .875rem; font-weight: 600; }
 .user-chip .avatar { width: 28px; height: 28px; border-radius: 50%; background: var(--ds-primary-600); color: #fff; display: inline-flex; align-items: center; justify-content: center; font-size: .8rem; }
 .progress-list { display: flex; flex-direction: column; gap: 10px; }
-.progress-item { display: grid; grid-template-columns: 1fr auto; gap: 10px; align-items: center; padding: 12px; border: 1px solid var(--ds-border); border-radius: var(--ds-radius-md); background: #fff; min-width: 0; }
+.progress-item { display: grid; grid-template-columns: 1fr auto; gap: 10px; align-items: center; padding: 12px; border: 1px solid var(--ds-border); border-radius: var(--ds-radius-md); background: var(--ds-surface); min-width: 0; }
 .progress-item > * { min-width: 0; overflow-wrap: anywhere; }
 .progress-item .meta { color: var(--ds-text-muted); font-size: .85rem; }
 .profile-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
@@ -28,3 +28,8 @@
   .progress-item { grid-template-columns: 1fr; }
   .user-chip { max-width: 140px; }
 }
+
+/* Dégradés clairs de l'espace élève : version sombre pour rester lisible. */
+body.theme-dark .welcome-banner { background: linear-gradient(135deg, #1d2938 0%, #223247 100%); }
+body.theme-dark .formation-card .cover { background: linear-gradient(135deg, #243349, #2b2b4a); }
+body.theme-dark.space-client .formation-card .cover.alt { background: linear-gradient(135deg, #143524, #243349); }

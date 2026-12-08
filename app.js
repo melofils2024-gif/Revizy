@@ -9909,7 +9909,23 @@ function sendChatQuick(text) {
 const chatTurns = [];
 let chatPending = false;
 
-async function generateAiResponse(userPrompt) {
+// Tuteurs IA côté serveur : un généraliste (toutes matières) et deux
+// spécialistes. « auto » laisse le serveur router selon la question ;
+// l'élève peut imposer l'un des trois.
+let chatTuteurActif = 'auto';
+
+function choisirTuteurChat(id) {
+  if (!['auto', 'general', 'sciences', 'lettres'].includes(id)) return;
+  chatTuteurActif = id;
+  document.querySelectorAll('.chat-tutor-btn').forEach(b => {
+    const actif = b.dataset.tuteur === id;
+    b.classList.toggle('is-active', actif);
+    b.setAttribute('aria-pressed', String(actif));
+  });
+}
+
+/** Niveau scolaire de l'élève, tel qu'envoyé aux tuteurs IA. */
+function niveauScolaireActuel() {
   const paysNom = (CONTEXTE_ACTIF && CONTEXTE_ACTIF.nom) || 'Bénin';
   const examenLibelle = state.currentNiveau === 'bac'
     ? (CONTEXTE_ACTIF?.libelleExamen?.bac || 'BAC')
@@ -9922,9 +9938,13 @@ async function generateAiResponse(userPrompt) {
       ? (CONTEXTE_ACTIF?.classes?.bac || 'Terminale')
       : (CONTEXTE_ACTIF?.classes?.brevet || '3ème'));
   const serie = (eleveDuNiveau && eleve.serie) || state.currentSerie || 'C';
-  const level = state.currentNiveau === 'bac'
+  return state.currentNiveau === 'bac'
     ? `${classeNom} ${examenLibelle} Série ${serie} (${paysNom})`
     : `${classeNom} ${examenLibelle} (${paysNom})`;
+}
+
+async function generateAiResponse(userPrompt) {
+  const level = niveauScolaireActuel();
   const controller = new AbortController();
   // Le serveur peut bascule sur plusieurs modèles : on lui laisse le temps
   // de répondre avant d'afficher le repli (sinon une bonne réponse est perdue).
@@ -9936,7 +9956,7 @@ async function generateAiResponse(userPrompt) {
     const response = await fetch(`${API_BASE_URL}/ai/chat`, {
       method: 'POST',
       headers,
-      body: JSON.stringify({ prompt: userPrompt, niveau: level, pays: PAYS_ACTIF, history: chatTurns.slice(-6) }),
+      body: JSON.stringify({ prompt: userPrompt, niveau: level, pays: PAYS_ACTIF, tuteur: chatTuteurActif, history: chatTurns.slice(-6) }),
       signal: controller.signal
     });
     const data = await response.json().catch(() => ({}));
@@ -9944,14 +9964,81 @@ async function generateAiResponse(userPrompt) {
     if (response.ok && data.reply) {
       chatTurns.push({ role: 'user', text: userPrompt }, { role: 'bot', text: data.reply });
       if (chatTurns.length > 12) chatTurns.splice(0, chatTurns.length - 12);
-      return data.reply;
+      return { reply: data.reply, tuteur: data.tuteur || null };
     }
-    return buildLocalReply(userPrompt, level, data.error || data.message || '', data.code || '');
+    return { reply: buildLocalReply(userPrompt, level, data.error || data.message || '', data.code || ''), tuteur: null };
   } catch (e) {
     const reason = e.name === 'AbortError' ? 'délai dépassé' : (e.message || '');
-    return buildLocalReply(userPrompt, level, reason, 'timeout');
+    return { reply: buildLocalReply(userPrompt, level, reason, 'timeout'), tuteur: null };
   } finally {
     clearTimeout(timeoutId);
+  }
+}
+
+// ── Illustrateur : une image (ou un schéma) pour la réponse donnée ──
+// Le serveur choisit le modèle d'image ; s'il n'est pas disponible, il renvoie
+// un schéma SVG. Dans les deux cas le chat affiche une image.
+const CHAT_MOTS_ILLUSTRATION = /(illustr|image|sch[eé]ma|dessin|figure|graphique|montre[- ]moi|repr[eé]sente|visualise)/i;
+
+function chatDoitIllustrer(text) {
+  return CHAT_MOTS_ILLUSTRATION.test(String(text || ''));
+}
+
+async function illustrerReponse(bouton) {
+  const bulle = bouton && bouton.closest('.msg.bot');
+  if (!bulle || bulle.dataset.illustrationEnCours === '1') return;
+  const sujet = bulle.dataset.sujet || '';
+  if (!sujet) return;
+
+  bulle.dataset.illustrationEnCours = '1';
+  bouton.disabled = true;
+  bouton.textContent = 'Illustration…';
+
+  const zone = document.createElement('div');
+  zone.className = 'chat-illustration';
+  zone.innerHTML = '<span class="chat-illustration-status">🎨 L’illustrateur prépare un schéma…</span>';
+  bulle.appendChild(zone);
+
+  const controller = new AbortController();
+  const timeoutId = safeTimeout(() => controller.abort(), 90000);
+  try {
+    const token = await getAccessToken();
+    const headers = { 'Content-Type': 'application/json' };
+    if (token) headers.Authorization = `Bearer ${token}`;
+    const response = await fetch(`${API_BASE_URL}/ai/image`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ prompt: sujet, niveau: niveauScolaireActuel(), pays: PAYS_ACTIF }),
+      signal: controller.signal
+    });
+    const data = await response.json().catch(() => ({}));
+    if (response.ok && data.image) {
+      zone.innerHTML = '';
+      const image = document.createElement('img');
+      image.className = 'chat-illustration-img';
+      image.alt = `Illustration : ${sujet}`;
+      image.loading = 'lazy';
+      image.src = data.image;
+      zone.appendChild(image);
+      const legende = document.createElement('div');
+      legende.className = 'chat-illustration-legende';
+      legende.textContent = data.source === 'svg'
+        ? 'Schéma explicatif généré pour cette question'
+        : 'Illustration générée pour cette question';
+      zone.appendChild(legende);
+      bouton.remove();
+      return;
+    }
+    zone.innerHTML = `<span class="chat-illustration-status">${escapeStr(data.error || 'Illustration indisponible pour le moment.')}</span>`;
+    bouton.disabled = false;
+    bouton.textContent = '🖼️ Illustrer';
+  } catch (e) {
+    zone.innerHTML = '<span class="chat-illustration-status">Illustration impossible pour le moment. Réessaie plus tard.</span>';
+    bouton.disabled = false;
+    bouton.textContent = '🖼️ Illustrer';
+  } finally {
+    clearTimeout(timeoutId);
+    delete bulle.dataset.illustrationEnCours;
   }
 }
 
@@ -10078,16 +10165,30 @@ async function sendChatMessage(e) {
     if (el) el.innerHTML = '<em style="color:var(--text-muted);font-size:0.85rem;">Revisy consulte le programme officiel… (ça peut prendre un moment)</em>';
   }, 12000);
 
-  let botReply;
+  let reponse;
   try {
-    botReply = await generateAiResponse(text);
+    reponse = await generateAiResponse(text);
   } finally {
     clearTimeout(patienceId);
     chatPending = false;
   }
   const loadingElem = document.getElementById(loadingId);
   if (loadingElem) {
-    loadingElem.innerHTML = formatChatMessage(botReply);
+    // L'étiquette indique laquelle des deux IA a répondu.
+    const tuteur = reponse && reponse.tuteur;
+    const etiquette = tuteur && tuteur.nom
+      ? `<div class="chat-tutor-tag">${escapeStr(tuteur.nom)} · ${escapeStr(tuteur.matieres || '')}</div>`
+      : '';
+    loadingElem.innerHTML = etiquette + formatChatMessage((reponse && reponse.reply) || '');
+    if (reponse && reponse.reply) {
+      // Chaque réponse peut être illustrée d'un schéma, à la demande.
+      loadingElem.dataset.sujet = text;
+      loadingElem.insertAdjacentHTML('beforeend', '<div class="chat-actions"><button type="button" class="chat-illustrate-btn" onclick="illustrerReponse(this)">🖼️ Illustrer</button></div>');
+      if (chatDoitIllustrer(text)) {
+        const boutonIllustration = loadingElem.querySelector('.chat-illustrate-btn');
+        if (boutonIllustration) illustrerReponse(boutonIllustration);
+      }
+    }
     if (window.MathJax && window.MathJax.typesetPromise) {
       try { await window.MathJax.typesetPromise([loadingElem]); } catch (err) {}
     }
