@@ -111,6 +111,7 @@
     const url = `/administration/${view}`;
     if (push) history.pushState({ view }, '', url);
     setView(view);
+    chargerVue(view).catch(() => {});
   }
 
   async function getSession() {
@@ -282,29 +283,86 @@
     };
   }
 
-  async function loadAllData() {
-    if (DEMO) return getDemoData();
-    const [dashboardR, apprenantsR, chapitresR, activiteR, adminsR, securiteR, epreuvesR, visitesR] = await Promise.all([
-      withTimeout(api('/admin/dashboard'), 12000, null),
-      withTimeout(api('/admin/apprenants'), 15000, null),
-      withTimeout(api('/admin/chapitres'), 15000, null),
-      withTimeout(api('/admin/epreuves/activite'), 12000, null),
-      withTimeout(api('/admin/admins'), 10000, null),
-      withTimeout(api('/admin/securite'), 10000, null),
-      withTimeout(api('/admin/epreuves'), 12000, null),
-      withTimeout(api('/admin/visites'), 12000, null),
-    ]);
-    const ok = r => r && r.ok && r.data ? r.data : null;
-    return {
-      dashboard: ok(dashboardR),
-      apprenants: ok(apprenantsR),
-      chapitres: ok(chapitresR),
-      activite: ok(activiteR),
-      admins: ok(adminsR),
-      securite: ok(securiteR),
-      epreuves: ok(epreuvesR),
-      visites: ok(visitesR),
-    };
+  // ── Données : chargement à la demande, écran par écran ─────────────
+  // Avant, l'ouverture du panneau lançait les 8 endpoints d'un coup (dont
+  // plusieurs lectures complètes de la base). Chaque vue ne charge plus que
+  // ce qu'elle affiche, et le résultat reste en mémoire pour la session.
+  const donneesAdmin = {};      // réponses valides conservées pour la session
+  const chargementsAdmin = {};  // requêtes en cours, pour ne pas les dupliquer
+  const echecsAdmin = {};       // clés dont la dernière tentative a échoué
+
+  const FOURNISSEURS_ADMIN = {
+    dashboard: () => api('/admin/dashboard'),
+    apprenants: () => api('/admin/apprenants'),
+    chapitres: () => api('/admin/chapitres'),
+    activite: () => api('/admin/epreuves/activite'),
+    admins: () => api('/admin/admins'),
+    securite: () => api('/admin/securite'),
+    epreuves: () => api('/admin/epreuves'),
+    visites: () => api('/admin/visites')
+  };
+
+  const CLES_PAR_VUE = {
+    'tableau-de-bord': ['dashboard', 'chapitres', 'activite'],
+    'formations': ['chapitres'],
+    'chapitres': ['chapitres'],
+    'apprenants': ['apprenants'],
+    'progression': ['apprenants'],
+    'statistiques': ['apprenants', 'chapitres', 'epreuves'],
+    'activite': ['activite'],
+    'securite': ['admins', 'securite'],
+    'visiteurs': ['visites'],
+    'parametres': []
+  };
+
+  // Une seule requête à la fois par clé : un appel concurrent réutilise la
+  // requête en cours au lieu d'en lancer une seconde.
+  function chargerCleAdmin(cle) {
+    if (chargementsAdmin[cle]) return chargementsAdmin[cle];
+    const delai = (cle === 'apprenants' || cle === 'chapitres') ? 15000 : 12000;
+    chargementsAdmin[cle] = withTimeout(FOURNISSEURS_ADMIN[cle](), delai, null)
+      .then(r => {
+        // Seule une réponse valide est mémorisée. Un échec (réseau, délai
+        // dépassé, réponse non-OK) n'efface pas les données déjà affichées ;
+        // il marque la clé « à recharger » pour la prochaine ouverture.
+        if (r && r.ok && r.data) {
+          donneesAdmin[cle] = r.data;
+          delete echecsAdmin[cle];
+        } else {
+          echecsAdmin[cle] = true;
+        }
+      })
+      .finally(() => { delete chargementsAdmin[cle]; });
+    return chargementsAdmin[cle];
+  }
+
+  function chargerDonneesAdmin(cles, force = false) {
+    const aCharger = (cles || []).filter(cle =>
+      FOURNISSEURS_ADMIN[cle] && (force || echecsAdmin[cle] || !(cle in donneesAdmin))
+    );
+    return Promise.all(aCharger.map(chargerCleAdmin));
+  }
+
+  // Un rafraîchissement manuel qui échoue laisse la vue telle quelle : on le
+  // signale, sinon le bouton « Actualiser » semble n'avoir rien fait.
+  function signalerRafraichissement(echoue) {
+    const al = $('#adminAlert');
+    if (!al || DEMO) return;
+    if (echoue) {
+      al.className = 'alert alert-warning';
+      al.textContent = 'Actualisation impossible (réseau ou délai dépassé). Les données affichées sont celles du dernier chargement réussi.';
+      al.style.display = '';
+    } else {
+      al.style.display = 'none';
+    }
+  }
+
+  async function chargerVue(vue, force = false) {
+    if (DEMO) { renderAll(getDemoData()); return; }
+    const cles = CLES_PAR_VUE[vue] || [];
+    if (cles.length) await chargerDonneesAdmin(cles, force);
+    signalerRafraichissement(force && cles.some(cle => echecsAdmin[cle]));
+    renderAll(donneesAdmin);
   }
 
   // ── Rendering ──
@@ -720,10 +778,10 @@
   }
 
   async function loadOverview() {
+    if (DEMO) { renderAll(getDemoData()); return; }
     const statsEl = $('#overviewStats');
-    if (statsEl) statsEl.innerHTML = statCard('Chargement', '…', DEMO ? 'Chargement de l’aperçu' : 'Récupération des données de supervision');
-    const data = await loadAllData();
-    renderAll(data || {});
+    if (statsEl) statsEl.innerHTML = statCard('Chargement', '…', 'Récupération des données de supervision');
+    await chargerVue(viewFromPath());
   }
 
   // ── MFA & Auth (preserved) ──
@@ -883,10 +941,10 @@
       window.__adminNavBound = true;
       $$('.nav-item[data-view]').forEach(a => a.addEventListener('click', (e) => { e.preventDefault(); navigate(a.dataset.view, true); if (sidebar) sidebar.classList.remove('open'); }));
       $$('[data-nav]').forEach(a => a.addEventListener('click', (e) => { const v = a.getAttribute('data-nav'); if (v) { e.preventDefault(); navigate(v, true); } }));
-      window.addEventListener('popstate', () => { setView(viewFromPath()); });
+      window.addEventListener('popstate', () => { setView(viewFromPath()); chargerVue(viewFromPath()).catch(() => {}); });
       $('#adminLogoutBtn').addEventListener('click', async () => { try { await supabase.auth.signOut(); } catch (_) {} try { sessionStorage.setItem('auth_notice', 'Vous avez été déconnecté.'); } catch(_) {} location.replace('/connexion'); });
-      const rb = $('#refreshOverviewBtn'); if (rb) rb.addEventListener('click', () => loadOverview().catch(() => {}));
-      const rv = $('#refreshVisitorsBtn'); if (rv) rv.addEventListener('click', () => loadOverview().catch(() => {}));
+      const rb = $('#refreshOverviewBtn'); if (rb) rb.addEventListener('click', () => chargerVue('tableau-de-bord', true).catch(() => {}));
+      const rv = $('#refreshVisitorsBtn'); if (rv) rv.addEventListener('click', () => chargerVue('visiteurs', true).catch(() => {}));
     }
 
     setView(viewFromPath());
@@ -909,7 +967,7 @@
         window.__adminNavBound = true;
         $$('.nav-item[data-view]').forEach(a => a.addEventListener('click', (e) => { e.preventDefault(); navigate(a.dataset.view, true); if (sidebar) sidebar.classList.remove('open'); }));
         $$('[data-nav]').forEach(a => a.addEventListener('click', (e) => { const v = a.getAttribute('data-nav'); if (v) { e.preventDefault(); navigate(v, true); } }));
-        window.addEventListener('popstate', () => { setView(viewFromPath()); });
+        window.addEventListener('popstate', () => { setView(viewFromPath()); chargerVue(viewFromPath()).catch(() => {}); });
         $('#adminLogoutBtn').addEventListener('click', () => { location.href = '/administration?demo=1'; });
         const rb = $('#refreshOverviewBtn'); if (rb) rb.addEventListener('click', () => loadOverview().catch(() => {}));
         const rv = $('#refreshVisitorsBtn'); if (rv) rv.addEventListener('click', () => loadOverview().catch(() => {}));

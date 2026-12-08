@@ -4154,13 +4154,24 @@ document.addEventListener('DOMContentLoaded', async () => {
   updateNavbar();
   if (typeof onAuthPortalChange === 'function') onAuthPortalChange();
   if (typeof initSelecteursEpreuves === 'function') initSelecteursEpreuves();
-  await checkSession();
-  await handleAuthConfirmationReturn();
+  // Contenu local d'abord : la bibliothèque s'affiche immédiatement, sans
+  // attendre le moindre aller-retour vers Supabase (≈ 0,7 s par requête).
   renderNiveauTabs();
   renderMatieres();
-  await loadPublicStats();
   renderHomeStats();
-  loadLeaderboard();
+  if (window.lucide) lucide.createIcons();
+
+  // Données distantes en arrière-plan : la page reste utilisable pendant
+  // le chargement des statistiques et du classement.
+  loadPublicStats().then(renderHomeStats).catch(() => {});
+  loadLeaderboard().catch(() => {});
+
+  await checkSession();
+  // La session peut changer le niveau/série (profil 3ème ou BAC) : on
+  // redessine la bibliothèque localement, sans nouvelle requête réseau.
+  renderNiveauTabs();
+  renderMatieres();
+  await handleAuthConfirmationReturn();
 
   // Deep-lien SEO : ouvre directement la matière demandée
   try {
@@ -4487,8 +4498,8 @@ async function checkSession() {
     supabaseClient.auth.onAuthStateChange(async (event, session) => {
       if (event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED' || event === 'USER_UPDATED') {
         if (session?.user) {
-          await hydrateUser(session.user);
-          await loadUserUnlocks(session.user.id);
+          // Profil et déblocages sont indépendants : une seule attente.
+          await Promise.all([hydrateUser(session.user), loadUserUnlocks(session.user.id)]);
           updateNavbar();
           if (state.user?.role === 'admin') {
             await loadAdminData();
@@ -4513,8 +4524,8 @@ async function checkSession() {
   try {
     const { data: { session } } = await supabaseClient.auth.getSession();
     if (session?.user) {
-      await hydrateUser(session.user);
-      await loadUserUnlocks(session.user.id);
+      // Profil et déblocages sont indépendants : une seule attente.
+      await Promise.all([hydrateUser(session.user), loadUserUnlocks(session.user.id)]);
       if (state.user?.role === 'admin') {
         await loadAdminData();
       }
@@ -6755,8 +6766,7 @@ async function handleLogin(e) {
     }
 
     updateNavbar();
-    await loadUserUnlocks(data.user.id);
-    await loadPublicStats();
+    await Promise.all([loadUserUnlocks(data.user.id), loadPublicStats()]);
     renderHomeStats();
     // Redirection vers l'espace client après authentification.
     window.location.href = '/espace-client/tableau-de-bord';
@@ -6863,8 +6873,7 @@ async function handleSignup(e) {
       return false;
     }
 
-    await hydrateUser(data.user);
-    await loadUserUnlocks(data.user.id);
+    await Promise.all([hydrateUser(data.user), loadUserUnlocks(data.user.id)]);
     updateNavbar();
     await loadPublicStats();
     renderHomeStats();

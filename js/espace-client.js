@@ -113,20 +113,22 @@
     } catch (_) { return { ok: false, status: 0, data: null }; }
   }
 
-  async function loadProfile(session) {
+  async function loadProfile(session, meDejaCharge) {
     const user = session.user;
     let profile = null;
-    try {
-      const res = await withTimeout(
+    // Profil Supabase et /auth/me sont indépendants : on les demande en
+    // parallèle. Et si /auth/me a déjà été appelé par init(), on le réutilise
+    // au lieu de refaire un aller-retour réseau.
+    const [res, meReponse] = await Promise.all([
+      withTimeout(
         supabase.from('profiles').select('id,email,name,role,niveau,classe,serie,pays,points').eq('id', user.id).maybeSingle(),
         5000, null
-      );
-      if (res && res !== '__timeout__' && res.data) profile = res.data;
-    } catch (_) {}
-    try {
-      const me = await fetchJson('/auth/me');
-      if (me && me.data) profile = Object.assign({}, profile || {}, me.data);
-    } catch (_) {}
+      ),
+      meDejaCharge ? Promise.resolve(null) : withTimeout(fetchJson('/auth/me'), 5000, null)
+    ]);
+    if (res && res !== '__timeout__' && res.data) profile = res.data;
+    const me = meDejaCharge || (meReponse && meReponse.data ? meReponse.data : null);
+    if (me) profile = Object.assign({}, profile || {}, me);
     // merge local params fallback
     const local = lireProfilLocal();
     if (local) {
@@ -732,7 +734,7 @@
     try { me = (await withTimeout(fetchJson('/auth/me'), 5000, null))?.data; } catch (_) {}
     if (me && me.isAdmin) { location.replace('/administration/tableau-de-bord'); return; }
 
-    const { user, profile } = await loadProfile(session);
+    const { user, profile } = await loadProfile(session, me);
     // Verrou client : rôle élevé hors des 2 admins officiels → blocage auto.
     if (window.RevisyGardeRoles && window.RevisyGardeRoles.bloquerRole(profile, user, supabase)) return;
     window.__currentUser = user; window.__profile = profile;

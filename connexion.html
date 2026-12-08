@@ -32,11 +32,19 @@
     .msg.info { background: #e0f2fe; color: #075985; border: 1px solid #bae6fd; }
     .actions { margin-top: 6px; }
     .btn.full { width: 100%; }
-    .links { margin-top: 14px; display: flex; flex-wrap: wrap; gap: 10px; justify-content: space-between; font-size: .9rem; }
+    .links { margin-top: 14px; display: flex; flex-wrap: wrap; gap: 10px; justify-content: space-between; font-size: .9rem; overflow-wrap: anywhere; }
     .muted { color: var(--ds-text-muted); }
     .hidden { display: none !important; }
     .back { display: inline-flex; margin-bottom: 12px; }
     @media (max-width: 560px) { .row { grid-template-columns: 1fr; } .auth-body, .auth-head, .tabs { padding-left: 18px; padding-right: 18px; } }
+    /* Écran court (téléphone en paysage, petite hauteur) : le centrage
+       vertical coupait le haut du formulaire. On aligne en haut, la page défile. */
+    @media (max-height: 780px) { body.space-client { align-items: flex-start; } }
+    @media (max-width: 380px) {
+      body.space-client { padding: 14px; }
+      .auth-body, .auth-head, .tabs { padding-left: 14px; padding-right: 14px; }
+      .links { flex-direction: column; gap: 8px; }
+    }
   </style>
 </head>
 <body class="space-client">

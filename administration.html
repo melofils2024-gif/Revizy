@@ -79,7 +79,7 @@
               <div class="section-head"><div><h2 class="section-title">Vue d’ensemble</h2><p class="section-desc">Indicateurs issus des données réellement disponibles.</p></div><button class="btn btn-secondary" id="refreshOverviewBtn">Actualiser</button></div>
               <div class="stat-grid" id="overviewStats"></div>
             </div>
-            <div class="section ds-grid" style="grid-template-columns:2fr 1fr;">
+            <div class="section ds-grid" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));">
               <div class="card">
                 <div class="card-header"><h3 class="card-title">Vue globale des formations</h3><a class="btn btn-ghost" href="/administration/formations" data-nav="formations">Ouvrir</a></div>
                 <div class="card-body"><div class="table-wrap"><table class="table"><thead><tr><th>Formation</th><th>Niveau</th><th>Statut</th><th>Détails</th></tr></thead><tbody id="overviewCoursesBody"></tbody></table></div></div>
@@ -89,7 +89,7 @@
                 <div class="card-body" id="overviewActivity"></div>
               </div>
             </div>
-            <div class="section ds-grid" style="grid-template-columns:1fr 1fr;">
+            <div class="section ds-grid" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));">
               <div class="card"><div class="card-header"><h3 class="card-title">Synthèse de la plateforme</h3></div><div class="card-body" id="overviewSynthesis"></div></div>
               <div class="card"><div class="card-header"><h3 class="card-title">Alertes importantes</h3></div><div class="card-body" id="overviewAlerts"></div></div>
             </div>
@@ -129,11 +129,11 @@
           <section class="admin-view" data-view="visiteurs" style="display:none;">
             <div class="section-head"><div><h2 class="section-title">Visiteurs</h2><p class="section-desc">Toutes les visites du site, y compris celles des personnes qui ne se sont pas inscrites.</p></div><button class="btn btn-secondary" id="refreshVisitorsBtn">Actualiser</button></div>
             <div class="stat-grid" id="visitorsStats"></div>
-            <div class="section ds-grid" style="grid-template-columns:1.5fr 1fr;">
+            <div class="section ds-grid" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));">
               <div class="card"><div class="card-header"><h3 class="card-title">Pages les plus visitées</h3></div><div class="card-body" id="visitorsPages"></div></div>
               <div class="card"><div class="card-header"><h3 class="card-title">Provenance</h3></div><div class="card-body" id="visitorsSources"></div></div>
             </div>
-            <div class="section ds-grid" style="grid-template-columns:1fr 1fr;">
+            <div class="section ds-grid" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));">
               <div class="card"><div class="card-header"><h3 class="card-title">14 derniers jours</h3></div><div class="card-body" id="visitorsDays"></div></div>
               <div class="card"><div class="card-header"><h3 class="card-title">Appareils et connexion</h3></div><div class="card-body" id="visitorsDevices"></div></div>
             </div>
@@ -149,7 +149,7 @@
           <!-- Sécurité -->
           <section class="admin-view" data-view="securite" style="display:none;">
             <div class="section-head"><div><h2 class="section-title">Sécurité</h2><p class="section-desc">État des contrôles d’accès, comptes admin et événements de sécurité.</p></div></div>
-            <div class="ds-grid" style="grid-template-columns:1fr 1fr;">
+            <div class="ds-grid" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));">
               <div class="card"><div class="card-header"><h3 class="card-title">Comptes administrateurs (audit)</h3></div><div class="card-body" id="securityAdmins"></div></div>
               <div class="card"><div class="card-header"><h3 class="card-title">Événements / blocages</h3></div><div class="card-body" id="securityEvents"></div></div>
             </div>
@@ -159,7 +159,7 @@
           <!-- Paramètres -->
           <section class="admin-view" data-view="parametres" style="display:none;">
             <div class="section-head"><div><h2 class="section-title">Paramètres</h2><p class="section-desc">Configuration et informations d’administration.</p></div></div>
-            <div class="ds-grid" style="grid-template-columns:repeat(auto-fit,minmax(280px,1fr));">
+            <div class="ds-grid" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));">
               <div class="card"><div class="card-header"><h3 class="card-title">Accès</h3></div><div class="card-body"><ul class="ds-muted" style="margin:0;padding-left:18px;line-height:1.7;"><li>Espace réservé aux comptes administrateurs autorisés.</li><li>Contrôles d’accès : identifiants, rôle administrateur et vérification en deux étapes.</li><li>Sessions : déconnexion disponible ; expiration gérée côté authentification.</li></ul></div></div>
               <div class="card"><div class="card-header"><h3 class="card-title">Initialisation des administrateurs</h3></div><div class="card-body"><p class="ds-muted">Procédure sécurisée (sans mot de passe dans le code) : voir <code>docs/ADMINISTRATION.md</code>. Aucun troisième administrateur ne doit être créé.</p></div></div>
               <div class="card"><div class="card-header"><h3 class="card-title">Modules métier</h3></div><div class="card-body"><div class="placeholder-panel"><strong>Hors périmètre de cette phase.</strong><br>Les opérations métier supplémentaires non demandées ne sont pas développées ; seules la structure, les vues et les accès sont mis en place.</div></div></div>

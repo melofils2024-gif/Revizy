@@ -51,6 +51,7 @@
   gap: 8px;
   margin: 10px 0 4px;
   padding: 8px 14px;
+  max-width: 100%;
   border-radius: 999px;
   background: linear-gradient(135deg, var(--emo-warm-1), var(--emo-warm-2));
   border: 1px solid rgba(244, 114, 182, .28);
@@ -62,8 +63,10 @@
 
 .emo-hero-note > span:first-child {
   display: inline-block;
+  flex-shrink: 0;
   animation: emoHeart 2.8s ease-in-out 1s infinite;
 }
+.emo-hero-note > span:last-child { min-width: 0; }
 
 /* Les matières apparaissent une à une : la bibliothèque « respire ». */
 .matiere-card { animation: emoRise .5s cubic-bezier(.22,.61,.36,1) both; }
@@ -469,7 +472,7 @@
 
 @media (max-width: 720px) {
   .film-backdrop { padding: 0; align-items: stretch; }
-  .film-player { width: 100%; max-height: 100vh; height: 100vh; border-radius: 0; border: 0; }
+  .film-player { width: 100%; max-height: 100vh; max-height: 100dvh; height: 100vh; height: 100dvh; border-radius: 0; border: 0; }
   .film-header { padding: 12px 14px 10px; }
   .film-header h3 { font-size: .9rem; }
   .film-stage { min-height: 0; }
@@ -604,3 +607,16 @@
   .human-card { animation: none !important; }
   .film-progress span { transition: width .2s linear; }
 }
+
+/* ---------- Petits écrans ---------------------------------- */
+
+@media (max-width: 480px) {
+  .human-section { padding: 0 12px; margin-top: 34px; }
+  .human-photo { border-radius: 16px; }
+  .film-scene { padding: 20px 14px; }
+  .film-line { font-size: 1.25rem; }
+}
+
+/* La couche décorative reste derrière l'application, sinon ses halos
+   teintent les cartes de l'espace élève sur mobile comme sur desktop. */
+.app-shell { position: relative; z-index: 1; }

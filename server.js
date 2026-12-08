@@ -1568,6 +1568,7 @@ async function applyVerifiedPayment({ user, transactionId, kind, niveau, chapter
 
   console.log('[PAYMENT] Unlock successful:', user.id, kind, chapterId);
   forgetEntitlements(user.id);
+  invaliderCacheAdmin();
 
   return { status: 200, payload: successPayload };
 }
@@ -6228,6 +6229,7 @@ async function handleAdminRetrograderAdmin(req, res) {
       sendJson(res, 500, { success: false, error: write.error || 'Mise à jour impossible' });
       return;
     }
+    invaliderCacheAdmin();
 
     await journaliserAdmin(entitlements.userId, 'admin_retrograde', String(id), {
       email, nom: profil.name || '', ancien_role: 'admin', nouveau_role: 'client'
@@ -6847,7 +6849,36 @@ function construireMatieresParClasseSerie(contextes, chapitresDb) {
   return resultat;
 }
 
+// Cache court partagé : le tableau de bord, les apprenants et les chapitres
+// lisent exactement les mêmes tables. Sans ce cache, une seule ouverture du
+// panneau déclenchait 3 × 8 requêtes Supabase simultanées (jusqu'à 10 000
+// lignes chacune). Un seul chargement est maintenant partagé, y compris
+// entre requêtes concurrentes, pendant 20 secondes.
+const ADMIN_DATA_TTL_MS = 20 * 1000;
+let adminDonneesCache = { at: 0, value: null };
+let adminDonneesEnCours = null;
+
+function invaliderCacheAdmin() {
+  adminDonneesCache = { at: 0, value: null };
+}
+
 async function chargerDonneesAdminCompletes() {
+  const maintenant = Date.now();
+  if (adminDonneesCache.value && maintenant - adminDonneesCache.at < ADMIN_DATA_TTL_MS) {
+    return adminDonneesCache.value;
+  }
+  if (adminDonneesEnCours) return adminDonneesEnCours;
+  adminDonneesEnCours = chargerDonneesAdminBrutes();
+  try {
+    const valeur = await adminDonneesEnCours;
+    adminDonneesCache = { at: Date.now(), value: valeur };
+    return valeur;
+  } finally {
+    adminDonneesEnCours = null;
+  }
+}
+
+async function chargerDonneesAdminBrutes() {
   const serviceOk = adminServiceKeyDisponible();
   const [profiles, unlockedCh, unlockedEp, activites, epreuvesRows, subjectsRows, chaptersRows, admins] = await Promise.all([
     adminRestGet('/rest/v1/profiles?select=id,email,name,role,niveau,classe,serie,pays,points,created_at&order=created_at.desc&limit=5000'),

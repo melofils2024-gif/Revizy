@@ -3050,3 +3050,71 @@ body.theme-dark .auth-client-notice { background: #2c3f57; border-color: #4d6684
 body.theme-dark .leaderboard-table th,
 body.theme-dark .leaderboard-table td { border-bottom-color: #52657d; }
 body.theme-dark .leaderboard-table tbody tr:hover { background: #3a4b63; }
+
+/* ==========================================================================
+   RESPONSIVITÉ — adaptation à tous les appareils (mobile, tablette, plié)
+   ========================================================================== */
+
+/* iOS : le texte ne grossit plus tout seul quand on passe en paysage. */
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+
+/* Une grille à colonne minimale fixe débordait dès que l'écran était plus
+   étroit que cette colonne (téléphones pliés, 280–320 px). min(100%, …)
+   laisse la colonne rétrécir sous la largeur de l'écran. */
+.reviews-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); }
+
+/* Aucun mot ou lien long ne doit élargir la page. */
+.hero-title,
+.hero-subtitle,
+.section-header h2,
+.reviews-header h2,
+.home-leaderboard__intro h2,
+.home-stats-banner h2,
+.human-head h2,
+.review-name,
+.review-text,
+.home-leaderboard__list li { overflow-wrap: anywhere; }
+
+@media (max-width: 780px) {
+  .library-section,
+  .pricing-section,
+  .reviews-section,
+  .home-stats-banner,
+  .home-leaderboard { padding: 26px 16px; border-radius: 14px; }
+  .add-review-section { padding: 20px 16px; }
+  .review-card { padding: 18px 16px; }
+  .home-leaderboard__card { padding: 20px 16px; }
+  .home-stats-grid { gap: 18px; }
+  .footer { padding: 36px 16px 16px; }
+  .footer-col a { white-space: normal; }
+}
+
+@media (max-width: 480px) {
+  .container { padding: 14px 10px; }
+  .nav-container { padding: 10px 12px; }
+  .hero-immersive-study { padding: 26px 12px 24px; border-radius: 18px; }
+  .hero-title { font-size: 1.55rem; }
+  .hero-subtitle { font-size: 1rem; }
+  .hero-study-badge { font-size: .74rem; padding: 5px 12px; text-align: center; }
+  .stat-pill { font-size: .82rem; padding: 8px 14px; }
+  .library-section,
+  .pricing-section,
+  .reviews-section,
+  .home-stats-banner,
+  .home-leaderboard { padding: 20px 12px; }
+  .home-stats-grid { grid-template-columns: 1fr 1fr; gap: 14px; }
+  .home-stats-banner .stat-card h3 { font-size: 1.8rem; }
+  .home-leaderboard__topline { flex-direction: column; align-items: flex-start; gap: 4px; }
+  .review-header { flex-wrap: wrap; }
+  .rating-input .star { font-size: 1.9rem; }
+  .footer-container { gap: 22px; }
+  .footer-bottom { margin-top: 24px; }
+}
+
+@media (max-width: 360px) {
+  .hero-title { font-size: 1.4rem; }
+  .stats-row { gap: 8px; }
+  .stat-pill { width: 100%; justify-content: center; }
+  .home-stats-grid { grid-template-columns: 1fr; }
+  .theme-toggle-label { display: none; }
+}
