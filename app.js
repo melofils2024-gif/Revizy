@@ -7251,6 +7251,12 @@ function epreuveMatieresDisponibles() {
     const brevet = (matieresData && matieresData.brevet) || [];
     brevet.forEach(m => ajouter(m && m.name));
   } catch (e) { /* programme indisponible : on garde le catalogue */ }
+  // Fallback statique pour garantir une liste complète même sans contexte chargé.
+  [
+    'Mathématiques','Physique-Chimie-Technologie (PCT)','SVT','Français','Anglais','Philosophie',
+    'Histoire-Géographie','Histoire','Géographie','ECM','Économie','Comptabilité','Allemand','Espagnol',
+    'Sciences Physiques','Sciences de la Vie et de la Terre','Informatique','Communication Écrite'
+  ].forEach(ajouter);
   (etatEpreuves.catalogue || []).forEach(e => ajouter(e.matiere));
   // Les épreuves types arrivent par page : leurs facettes complètent la liste
   // pour que les menus restent complets même avec 24 documents chargés.
@@ -7533,18 +7539,24 @@ async function loadEpreuves() {
 
   // Filtres par défaut calculés AVANT tout appel réseau : la première page
   // demandée au serveur est déjà celle de l'élève (sa classe, sa série).
-  if (!f.niveau) f.niveau = studentClassInfo().niveau || '';
-  if (!f.classe) {
-    const classeEleve = classeEpreuveDuProfil();
-    if (classeEleve) f.classe = classeEleve;
-  }
-  // Cohérence examen / classe : un élève de 3e ne doit jamais interroger
-  // « classe=3e » ET « niveau=bac » (cette combinaison ne renvoie rien).
-  if (f.classe === '3e') { f.niveau = 'brevet'; f.serie = ''; }
-  else if (f.classe === 'Tle') f.niveau = 'bac';
-  if (!f.serie) {
-    const serieEleve = serieEpreuvePourNiveau(f.niveau);
-    if (serieEleve) f.serie = serieEleve;
+  // Sauf si l'utilisateur a explicitement réinitialisé les filtres.
+  if (!etatEpreuves.sansDefautsProfil) {
+    if (!f.niveau) f.niveau = studentClassInfo().niveau || '';
+    if (!f.classe) {
+      const classeEleve = classeEpreuveDuProfil();
+      if (classeEleve) f.classe = classeEleve;
+    }
+    // Cohérence examen / classe : un élève de 3e ne doit jamais interroger
+    // « classe=3e » ET « niveau=bac » (cette combinaison ne renvoie rien).
+    if (f.classe === '3e') { f.niveau = 'brevet'; f.serie = ''; }
+    else if (f.classe === 'Tle') f.niveau = 'bac';
+    if (!f.serie) {
+      const serieEleve = serieEpreuvePourNiveau(f.niveau);
+      if (serieEleve) f.serie = serieEleve;
+    }
+  } else {
+    // Après réinitialisation manuelle, ne pas réappliquer les défauts profil.
+    etatEpreuves.sansDefautsProfil = false;
   }
 
   const params = new URLSearchParams();
@@ -7793,9 +7805,37 @@ function renderEpreuves() {
 
   const { liste, total } = epreuvesAffichees();
   if (!liste.length) {
-    conteneur.innerHTML = `<p class="text-muted" style="padding:18px 0;">${escapeStr(T('epreuves.aucune'))}</p>`;
+    const totalDispo = (etatEpreuves.catalogue || []).length + (etatEpreuves.types || []).length;
+    const f = etatEpreuves.filtres;
+    const filtreActif = !!(f.matiere || f.annee || f.type || f.nature || f.classe || f.serie || f.niveau);
+    // Si les filtres sont trop stricts, on élargit automatiquement une fois
+    // pour que l'élève voie des épreuves par défaut.
+    if (filtreActif && !etatEpreuves._autoElargi) {
+      etatEpreuves._autoElargi = true;
+      etatEpreuves.sansDefautsProfil = true;
+      etatEpreuves.filtres.matiere = '';
+      etatEpreuves.filtres.annee = '';
+      etatEpreuves.filtres.type = '';
+      etatEpreuves.filtres.nature = '';
+      etatEpreuves.filtres.classe = '';
+      etatEpreuves.filtres.serie = '';
+      etatEpreuves.filtres.niveau = '';
+      syncSelectsEpreuves();
+      const selPays = document.getElementById('epreuvePays');
+      if (selPays) selPays.value = etatEpreuves.filtres.pays || PAYS_ACTIF || '';
+      // Recharger depuis le serveur car les types ont été filtrés côté serveur.
+      loadEpreuves();
+      return;
+    }
+    conteneur.innerHTML = `
+      <div style="padding:18px 0;">
+        <p class="text-muted" style="margin:0 0 10px;">${escapeStr(T('epreuves.aucune'))}</p>
+        <p class="text-muted" style="margin:0 0 12px;font-size:0.9rem;">Essaie d'élargir les filtres (classe, série, matière, année ou type).</p>
+        <button class="btn btn-outline" onclick="reinitialiserFiltresEpreuves()">Réinitialiser les filtres</button>
+      </div>`;
     return;
   }
+  etatEpreuves._autoElargi = false;
 
   const libelleDifficulte = { facile: T('epreuves.facile'), moyen: T('epreuves.moyen'), difficile: T('epreuves.difficile') };
 
@@ -8041,6 +8081,17 @@ async function finishUnlockEpreuve(epreuveId, titre, price, providerLabel, trans
   }
   await loadEpreuves();
   alert(`🎉 Paiement de ${prixTexteEquiv(price)} validé ! Le corrigé "${titre}" est débloqué à vie sur ton compte.`);
+}
+
+function reinitialiserFiltresEpreuves() {
+  etatEpreuves.filtres = { pays: PAYS_ACTIF || '', niveau: '', matiere: '', annee: '', type: '', nature: '', classe: '', serie: '' };
+  etatEpreuves.sansDefautsProfil = true;
+  etatEpreuves._autoElargi = false;
+  const ids = ['epreuvePays','epreuveNiveau','epreuveNature','epreuveType','epreuveMatiere','epreuveClasse','epreuveSerie','epreuveAnnee'];
+  ids.forEach(id => { const el = document.getElementById(id); if (el) el.value = ''; });
+  const selPays = document.getElementById('epreuvePays');
+  if (selPays) selPays.value = PAYS_ACTIF || '';
+  loadEpreuves();
 }
 
 function onEpreuveFiltreChange() {

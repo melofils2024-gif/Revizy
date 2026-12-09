@@ -559,10 +559,13 @@ async function illustrationAutorisee(req, userId) {
   if (cached && Date.now() - cached.at < ILLUSTRATION_ENTITLEMENT_TTL_MS) return cached.valeur;
 
   const estAbonné = await estAbonnePayant(userId);
+  if (estAbonné) {
+    illustrationEntitlementCache.set(uid, { at: Date.now(), valeur: true });
+    return true;
+  }
+  // Utilisateur gratuit : ne pas mettre en cache le "oui" (le compteur change à chaque illustration).
   const reste = illustrationsRestantes(uid);
-  const ok = estAbonné || reste > 0;
-  illustrationEntitlementCache.set(uid, { at: Date.now(), valeur: ok });
-  return ok;
+  return reste > 0;
 }
 
 /** Vrai si l'identité a un abonnement mensuel actif (à brancher sur la base). */
@@ -591,6 +594,10 @@ function userIdFromRequest(req) {
   try {
     const token = getBearerToken(req);
     if (!token) return null;
+    if (process.env.REVSERV_TEST === '1') {
+      const entry = illustrationTestTokens.get(token);
+      if (entry) return entry.id;
+    }
     const user = payments.getUserFromToken(token);
     return user && user.id ? String(user.id) : null;
   } catch (_) {
@@ -608,6 +615,17 @@ const cacheDisque = new CacheDisque(process.env.AI_CACHE_DIR || path.join(__dirn
 // Clés API disponibles : la seconde est utile en secours (quota ou clé révoquée).
 const GEMINI_API_KEYS = [process.env.GEMINI_API_KEY, process.env.GEMINI_API_KEY_2]
   .filter(key => key && key !== 'cle_api_gemini_reelle');
+
+// Tokens réservés au test : ils sont les seuls à faire renvoyer un userId
+// sans session Supabase réelle. N'existent que quand REVSERV_TEST=1.
+const illustrationTestTokens = new Map();
+function registerIllustrationTestUser(token, user) {
+  if (process.env.REVSERV_TEST !== '1') throw new Error('Illustration test helpers: REVSERV_TEST=1 requis');
+  illustrationTestTokens.set(String(token), { id: String(user.id), email: String(user.email || ''), name: String(user.name || '') });
+}
+function clearIllustrationTestUsers() {
+  illustrationTestTokens.clear();
+}
 
 // ── Tuteurs IA : un généraliste, deux spécialistes ───────────────────
 // Le chatbot ne répond plus avec une consigne unique : chaque tuteur a sa
@@ -8242,6 +8260,43 @@ async function route(req, res) {
     return handleAiImage(req, res);
   }
 
+  if (req.method === 'POST' && requestPath === '/_test/ai-image-connecte') {
+    if (process.env.REVSERV_TEST !== '1') {
+      sendJson(res, 404, { success: false, error: 'Endpoint de test non disponible' });
+      return;
+    }
+    try {
+      const body = await readJsonBody(req);
+      const { token, userId, action, count } = body || {};
+      if (!token || !userId) {
+        sendJson(res, 400, { success: false, error: 'Token et userId requis' });
+        return;
+      }
+      registerIllustrationTestUser(token, { id: userId, email: '', name: '' });
+      // Action de test : pré-remplir le compteur quotidien pour simuler le quota.
+      if (action === 'set_quota') {
+        const n = Math.max(0, Number(count) || 0);
+        compteurIllustrationJour.set(String(userId), { jour: jourUtcMs(Date.now()), count: n });
+      }
+      if (action === 'clear_quota') {
+        compteurIllustrationJour.delete(String(userId));
+      }
+      const reqTest = { url: '/v1/ai/image', method: 'POST', headers: { authorization: 'Bearer ' + token } };
+      const uidFromRequest = userIdFromRequest(reqTest);
+      const quota = compteurIllustrationJour.get(String(userId));
+      sendJson(res, 200, {
+        success: true,
+        userId,
+        userIdFromRequest: uidFromRequest,
+        registered: illustrationTestTokens.has(token),
+        quotaCount: quota ? quota.count : 0
+      });
+    } catch (err) {
+      sendJson(res, 500, { success: false, error: err && err.message });
+    }
+    return;
+  }
+
   if (requestPath === '/v1/ai/health') {
     return handleAiHealth(req, res);
   }
@@ -8696,5 +8751,7 @@ module.exports = {
   compteurIllustrationJour,
   jourUtcMs,
   budgetImagesCloudflare,
-  IMAGE_PROVIDER
+  IMAGE_PROVIDER,
+  registerIllustrationTestUser,
+  clearIllustrationTestUsers
 };
