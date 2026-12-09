@@ -7318,10 +7318,10 @@ function serieEpreuvePourNiveau(niveau) {
   return String(studentClassInfo().serie || '').toUpperCase();
 }
 
-/** Années d'examen : de 2000 à l'année en cours + 1. */
+/** Années d'examen : de 2000 à l'année en cours. */
 function epreuveAnneesDisponibles() {
   const liste = new Set();
-  const actuelle = new Date().getFullYear() + 1;
+  const actuelle = new Date().getFullYear();
   for (let an = actuelle; an >= 2000; an--) liste.add(String(an));
   (etatEpreuves.catalogue || []).forEach(e => { if (e.annee) liste.add(String(e.annee)); });
   ((etatEpreuves.facettes && etatEpreuves.facettes.annees) || []).forEach(a => liste.add(String(a)));
@@ -11073,12 +11073,12 @@ function majMatieresEpreuves() {
   liste.innerHTML = uniques.map(m => `<option value="${escapeStr(m)}"></option>`).join('');
 }
 
-/** Années proposées : de 2000 à l'année en cours + 1. */
+/** Années proposées : de 2000 à l'année en cours. */
 function remplirAnneesEpreuves() {
   const liste = document.getElementById('anneesEpreuves');
   if (!liste) return;
   const annees = [];
-  const actuelle = new Date().getFullYear() + 1;
+  const actuelle = new Date().getFullYear();
   for (let an = actuelle; an >= 2000; an--) annees.push(String(an));
   liste.innerHTML = annees.map(a => `<option value="${a}"></option>`).join('');
 }
