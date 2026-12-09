@@ -7805,28 +7805,6 @@ function renderEpreuves() {
 
   const { liste, total } = epreuvesAffichees();
   if (!liste.length) {
-    const totalDispo = (etatEpreuves.catalogue || []).length + (etatEpreuves.types || []).length;
-    const f = etatEpreuves.filtres;
-    const filtreActif = !!(f.matiere || f.annee || f.type || f.nature || f.classe || f.serie || f.niveau);
-    // Si les filtres sont trop stricts, on élargit automatiquement une fois
-    // pour que l'élève voie des épreuves par défaut.
-    if (filtreActif && !etatEpreuves._autoElargi) {
-      etatEpreuves._autoElargi = true;
-      etatEpreuves.sansDefautsProfil = true;
-      etatEpreuves.filtres.matiere = '';
-      etatEpreuves.filtres.annee = '';
-      etatEpreuves.filtres.type = '';
-      etatEpreuves.filtres.nature = '';
-      etatEpreuves.filtres.classe = '';
-      etatEpreuves.filtres.serie = '';
-      etatEpreuves.filtres.niveau = '';
-      syncSelectsEpreuves();
-      const selPays = document.getElementById('epreuvePays');
-      if (selPays) selPays.value = etatEpreuves.filtres.pays || PAYS_ACTIF || '';
-      // Recharger depuis le serveur car les types ont été filtrés côté serveur.
-      loadEpreuves();
-      return;
-    }
     conteneur.innerHTML = `
       <div style="padding:18px 0;">
         <p class="text-muted" style="margin:0 0 10px;">${escapeStr(T('epreuves.aucune'))}</p>
@@ -7835,7 +7813,6 @@ function renderEpreuves() {
       </div>`;
     return;
   }
-  etatEpreuves._autoElargi = false;
 
   const libelleDifficulte = { facile: T('epreuves.facile'), moyen: T('epreuves.moyen'), difficile: T('epreuves.difficile') };
 
@@ -8086,7 +8063,6 @@ async function finishUnlockEpreuve(epreuveId, titre, price, providerLabel, trans
 function reinitialiserFiltresEpreuves() {
   etatEpreuves.filtres = { pays: PAYS_ACTIF || '', niveau: '', matiere: '', annee: '', type: '', nature: '', classe: '', serie: '' };
   etatEpreuves.sansDefautsProfil = true;
-  etatEpreuves._autoElargi = false;
   const ids = ['epreuvePays','epreuveNiveau','epreuveNature','epreuveType','epreuveMatiere','epreuveClasse','epreuveSerie','epreuveAnnee'];
   ids.forEach(id => { const el = document.getElementById(id); if (el) el.value = ''; });
   const selPays = document.getElementById('epreuvePays');
