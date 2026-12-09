@@ -91,7 +91,7 @@ async function ecrire(ligne) {
   for (const document of documents) {
     const ligne = {
       slug: slugifier(document),
-      pays: 'BJ',
+      pays: document.pays || 'BJ',
       niveau: document.niveau || 'bac',
       annee: document.annee || null,
       matiere: document.matiere || 'Divers',
@@ -103,7 +103,7 @@ async function ecrire(ligne) {
       fichier_nom: path.basename(new URL(document.url).pathname) || 'document.pdf',
       format: 'pdf',
       classe: null,
-      serie: null,
+      serie: document.serie || null,
       source_nom: document.source_nom,
       source_url: document.source_url,
       licence: document.licence || 'domaine public',

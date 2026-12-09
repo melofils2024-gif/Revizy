@@ -49,6 +49,33 @@ const SOURCES = [
     nom: "Ministère des Enseignements Secondaire, Technique et de la Formation Professionnelle (Bénin) — statistiques",
     url: 'https://enseignementsecondaire.gouv.bj/actualite/statistiques',
     licence: 'domaine public (document officiel de l\'État)'
+  },
+  // ── Sources nationales qui publient les sujets eux-mêmes ──────────
+  // Ces pages listent les PDF d'épreuves en téléchargement libre, sans
+  // compte. On n'indexe que le LIEN : le fichier reste chez l'office.
+  {
+    nom: "Ministère de l'Éducation nationale (Togo) — épreuves du BAC 1 et du BAC 2",
+    url: 'https://ecole.gouv.tg/lycee/mod/folder/view.php?id=1&lang=fr',
+    licence: "usage libre (plateforme officielle de l'État, téléchargement anonyme)",
+    pays: 'TG',
+    niveau: 'bac',
+    mode: 'liens'
+  },
+  {
+    nom: "Ministère de l'Éducation nationale (Togo) — épreuves du BEPC",
+    url: 'https://ecole.gouv.tg/college/mod/folder/view.php?id=22&lang=fr',
+    licence: "usage libre (plateforme officielle de l'État, téléchargement anonyme)",
+    pays: 'TG',
+    niveau: 'brevet',
+    mode: 'liens'
+  },
+  {
+    nom: 'OBEECS (Niger) — banque de sujets du BAC',
+    url: 'https://www.obeecsniger.com/banque-de-sujets',
+    licence: "aucune licence explicite : lien vers la source officielle uniquement",
+    pays: 'NE',
+    niveau: 'bac',
+    mode: 'liens'
   }
 ];
 
@@ -56,7 +83,11 @@ const DOMAINES_AUTORISES = [
   'enseignementsecondaire.gouv.bj',
   'www.enseignementsecondaire.gouv.bj',
   'gouv.bj',
-  'www.gouv.bj'
+  'www.gouv.bj',
+  'ecole.gouv.tg',
+  'www.ecole.gouv.tg',
+  'obeecsniger.com',
+  'www.obeecsniger.com'
 ];
 
 const MOTS_SUJET = /epreuve|épreuve|sujet|sujet-corrige|composition|bepc|bac\b|brevet|concours|examen|annales/i;
@@ -72,7 +103,14 @@ const MATIERES = [
   { mot: /allemand/i, nom: 'Allemand' },
   { mot: /philosophie/i, nom: 'Philosophie' },
   { mot: /comptabilit[ée]/i, nom: 'Comptabilité' },
-  { mot: /[ée]conomie/i, nom: 'Économie' }
+  { mot: /[ée]conomie/i, nom: 'Économie' },
+  { mot: /\becm\b|instruction civique|éducation civique|morale/i, nom: 'Éducation civique (ECM)' },
+  { mot: /dict[ée]e|r[ée]daction|expression [ée]crite|[ée]tude de texte/i, nom: 'Français & Littérature' },
+  { mot: /informatique/i, nom: 'Informatique' },
+  { mot: /dessin|couture|arts? plastiques/i, nom: 'Dessin et couture' },
+  { mot: /technologie|m[ée]canique|construction/i, nom: 'Technologie' },
+  { mot: /[ée]ducation m[ée]nag[èe]re/i, nom: 'Éducation ménagère' },
+  { mot: /arabe/i, nom: 'Arabe' }
 ];
 
 function domaineAutorise(url) {
@@ -111,15 +149,24 @@ function devinerAnnee(titre, date) {
 }
 
 /** Décode les entités HTML les plus courantes (accents, apostrophes). */
+const ENTITES_NOMMEES = {
+  eacute: 'é', egrave: 'è', ecirc: 'ê', euml: 'ë', agrave: 'à', acirc: 'â',
+  auml: 'ä', ccedil: 'ç', ugrave: 'ù', ucirc: 'û', icirc: 'î', iuml: 'ï',
+  ocirc: 'ô', oelig: 'œ', aelig: 'æ', Eacute: 'É', Egrave: 'È', Agrave: 'À',
+  Ecirc: 'Ê', Ccedil: 'Ç', laquo: '«', raquo: '»', deg: '°', euro: '€',
+  hellip: '…', rsquo: '’', lsquo: '‘', ldquo: '“', rdquo: '”', ndash: '–', mdash: '—'
+};
+
 function decoderEntites(texte) {
   return String(texte || '')
     .replace(/&#039;|&apos;/g, "'")
     .replace(/&quot;/g, '"')
-    .replace(/&amp;/g, '&')
     .replace(/&lt;/g, '<')
     .replace(/&gt;/g, '>')
     .replace(/&nbsp;/g, ' ')
-    .replace(/&#(\d+);/g, (_, code) => String.fromCharCode(Number(code)));
+    .replace(/&#(\d+);/g, (_, code) => String.fromCharCode(Number(code)))
+    .replace(/&([a-zA-Z]+);/g, (tout, nom) => ENTITES_NOMMEES[nom] || tout)
+    .replace(/&amp;/g, '&');
 }
 
 /** Extrait (titre, date, lien) des documents d'une page officielle. */
@@ -142,6 +189,58 @@ function extraireDocuments(html, urlBase) {
   return documents;
 }
 
+/**
+ * Extrait tous les liens PDF d'une page (plateformes Moodle, Wix…).
+ * `contexte` garde le HTML qui précède le lien : il porte souvent l'année
+ * et la série (« Epreuves de 2020 », « Série : A4 »).
+ */
+function extraireLiensPdf(html, urlBase) {
+  const documents = [];
+  const vus = new Set();
+  const re = /<a\b[^>]*href="([^"]+\.pdf[^"]*)"[^>]*>([\s\S]*?)<\/a>/gi;
+  let m;
+  while ((m = re.exec(html))) {
+    let absolu = null;
+    try { absolu = new URL(decoderEntites(m[1]), urlBase).toString(); } catch (e) { continue; }
+    if (vus.has(absolu)) continue;
+    vus.add(absolu);
+    const titre = decoderEntites(m[2].replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim();
+    documents.push({ titre, url: absolu, contexte: html.slice(Math.max(0, m.index - 6000), m.index) });
+  }
+  return documents;
+}
+
+/** Décrit un PDF officiel : matière, niveau, série et année. */
+function decrireLien(source, doc) {
+  let chemin = '';
+  try { chemin = decodeURIComponent(new URL(doc.url).pathname); } catch (e) { /* chemin vide */ }
+  const segments = chemin.split('/').filter(Boolean);
+  const fichier = (segments[segments.length - 1] || '').replace(/\.pdf$/i, '').replace(/_+/g, ' ').trim();
+  const texte = String(doc.titre || '').replace(/\s+/g, ' ').trim();
+  const contexte = decoderEntites(String(doc.contexte || '').replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ');
+
+  let annee = Number((chemin.match(/\/((?:19|20)\d{2})\//) || [])[1] || 0) || null;
+  if (!annee) {
+    const trouvees = contexte.match(/[EÉ]preuves?\s+de\s+((?:19|20)\d{2})/gi) || [];
+    const derniere = trouvees[trouvees.length - 1];
+    if (derniere) annee = Number(derniere.match(/((?:19|20)\d{2})/)[1]);
+  }
+
+  const series = contexte.match(/S[ée]rie\s*:?\s*([A-G]\d?)/gi) || [];
+  const serie = String(
+    (chemin.match(/\/([A-G]\d?)\//) || [])[1] ||
+    (series.length ? series[series.length - 1].match(/([A-G]\d?)$/i)[1] : '') || ''
+  ).toUpperCase();
+
+  const matiere = devinerMatiere(texte + ' ' + fichier);
+  const examen = /BAC\s*1/i.test(chemin) ? 'BAC 1'
+    : /BAC\s*2/i.test(chemin) ? 'BAC 2'
+      : (source.niveau === 'brevet' ? 'BEPC' : 'BAC');
+  const titre = `${matiere || texte || fichier} — ${examen}${annee ? ' ' + annee : ''}${serie ? ' (série ' + serie + ')' : ''}`;
+
+  return { titre, matiere, niveau: source.niveau || '', serie, annee };
+}
+
 async function lireSource(source) {
   if (!domaineAutorise(source.url)) {
     return { source, erreur: 'domaine non autorisé', documents: [] };
@@ -158,7 +257,9 @@ async function lireSource(source) {
   if (!domaineAutorise(reponse.url)) {
     return { source, erreur: `redirection hors liste blanche (${reponse.url})`, documents: [] };
   }
-  const documents = extraireDocuments(html, reponse.url);
+  const documents = source.mode === 'liens'
+    ? extraireLiensPdf(html, reponse.url)
+    : extraireDocuments(html, reponse.url);
   return { source, page: reponse.url, documents };
 }
 
@@ -181,15 +282,18 @@ async function lireSource(source) {
     }
     console.log(`✓ ${source.nom} : ${sortie.documents.length} document(s) trouvé(s)`);
     for (const doc of sortie.documents) {
-      const estSujet = MOTS_SUJET.test(doc.titre);
+      const infos = source.mode === 'liens' ? decrireLien(source, doc) : null;
+      const estSujet = infos ? true : MOTS_SUJET.test(doc.titre);
       resultats.push({
-        titre: doc.titre,
+        titre: infos ? infos.titre : doc.titre,
         url: doc.url,
         date: doc.date || null,
         type: estSujet ? 'sujet' : 'document',
-        matiere: devinerMatiere(doc.titre),
-        niveau: devinerNiveau(doc.titre),
-        annee: devinerAnnee(doc.titre, doc.date),
+        pays: source.pays || 'BJ',
+        matiere: infos ? infos.matiere : devinerMatiere(doc.titre),
+        niveau: infos ? infos.niveau : devinerNiveau(doc.titre),
+        serie: infos ? infos.serie : '',
+        annee: infos ? infos.annee : devinerAnnee(doc.titre, doc.date),
         source_nom: source.nom,
         source_url: source.url,
         licence: source.licence
