@@ -95,6 +95,22 @@ function groupeMatiere(nom) {
   return cle;
 }
 
+/** Texte comparable : minuscules, sans accents. */
+function normaliserTexteRecherche(valeur) {
+  return String(valeur == null ? '' : valeur)
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+}
+
+/** Vrai si tous les mots de la recherche figurent dans le texte de l'épreuve. */
+function correspondRecherche(champs, q) {
+  const mots = normaliserTexteRecherche(q).trim().split(/\s+/).filter(Boolean);
+  if (!mots.length) return true;
+  const texte = champs.filter(Boolean).map(normaliserTexteRecherche).join(' ');
+  return mots.every(mot => texte.includes(mot));
+}
+
 // ── Identité canonique d'une épreuve ──────────────────────────────────
 //
 // Une épreuve est identifiée par : pays / niveau / classe / série /
@@ -286,7 +302,12 @@ async function listerEpreuves(filtres, deps) {
 
   const endpoint = `/rest/v1/epreuves?select=*&${conditions.join('&')}&order=annee.desc,niveau.asc,matiere.asc`;
   const rows = await restGet(endpoint);
-  return Array.isArray(rows) ? rows : [];
+  const liste = Array.isArray(rows) ? rows : [];
+  if (!filtres.q) return liste;
+  return liste.filter(row => correspondRecherche(
+    [row.titre, row.description, row.matiere, row.annee, row.type, row.classe, row.serie, row.niveau, row.pays],
+    filtres.q
+  ));
 }
 
 /**
@@ -711,6 +732,10 @@ function filtrerEpreuvesTypes(filtres = {}) {
     // ici vidait la liste de tous les élèves d'une série donnée.
     if (f.classe && doc.classe && doc.classe !== String(f.classe)) return false;
     if (f.serie && doc.serie && doc.serie !== String(f.serie)) return false;
+    if (f.q && !correspondRecherche(
+      [doc.titre, doc.description, doc.matiere, doc.examen, doc.annee, doc.type, doc.classe, doc.serie, doc.niveau],
+      f.q
+    )) return false;
     return true;
   });
 }

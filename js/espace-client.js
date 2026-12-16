@@ -308,6 +308,65 @@
   }
 
   // ── Epreuves (avec tous les paramètres) ──
+  // Les options des menus ne dépendent pas du filtre courant : elles
+  // viennent de tout le catalogue, plus les matières du programme.
+  const TAILLE_PAGE_EPREUVES = 24;
+  const CLASSES_EPREUVES = ['3e', 'Tle'];
+  const SERIES_EPREUVES = ['A', 'B', 'C', 'D', 'G'];
+
+  let facettesEpreuves = null;
+  let promesseFacettesEpreuves = null;
+  function chargerFacettesEpreuves() {
+    if (facettesEpreuves) return Promise.resolve(facettesEpreuves);
+    if (promesseFacettesEpreuves) return promesseFacettesEpreuves;
+    promesseFacettesEpreuves = (async () => {
+      let resultat = { matieres: [], annees: [], classes: [], series: [] };
+      try {
+        const res = await fetchWithTimeout(`${API_BASE_URL}/epreuves?page=1&limite=1`, { headers: await authHeaders() }, 12000);
+        const data = await res.json().catch(() => null);
+        if (data && data.success) {
+          resultat = {
+            matieres: Array.isArray(data.matieres) ? data.matieres : [],
+            annees: Array.isArray(data.annees) ? data.annees : [],
+            classes: Array.isArray(data.classes) ? data.classes : [],
+            series: Array.isArray(data.series) ? data.series : []
+          };
+          facettesEpreuves = resultat;
+        }
+      } catch (_) {}
+      promesseFacettesEpreuves = null;
+      return resultat;
+    })();
+    return promesseFacettesEpreuves;
+  }
+
+  // Uniquement les matières réellement présentes dans le catalogue :
+  // chaque option du menu renvoie au moins une épreuve.
+  function listeMatieresEpreuves() {
+    const liste = ((facettesEpreuves && facettesEpreuves.matieres) || [])
+      .map(m => String(m || '').trim()).filter(Boolean);
+    return Array.from(new Set(liste)).sort((a, b) => a.localeCompare(b, 'fr'));
+  }
+
+  function listeAnneesEpreuves() {
+    const annees = [];
+    const actuelle = new Date().getFullYear();
+    for (let an = actuelle; an >= 2000; an--) annees.push(String(an));
+    return annees;
+  }
+
+  function listeClassesEpreuves() {
+    const liste = new Set(CLASSES_EPREUVES);
+    ((facettesEpreuves && facettesEpreuves.classes) || []).forEach(c => { if (c) liste.add(String(c)); });
+    return Array.from(liste);
+  }
+
+  function listeSeriesEpreuves() {
+    const liste = new Set(SERIES_EPREUVES);
+    ((facettesEpreuves && facettesEpreuves.series) || []).forEach(x => { if (x) liste.add(String(x)); });
+    return Array.from(liste);
+  }
+
   function fillSelectOptions(selectIdOrEl, values, placeholder) {
     const sel = typeof selectIdOrEl === 'string' ? $(selectIdOrEl.startsWith('#') ? selectIdOrEl : `#${selectIdOrEl}`) : selectIdOrEl;
     if (!sel) return;
@@ -317,15 +376,18 @@
     if (current && vals.map(String).includes(String(current))) sel.value = current;
   }
 
-  async function loadEpreuves(profile, overrides = {}) {
+  async function loadEpreuves(profile, overrides = {}, page = 1, limite = TAILLE_PAGE_EPREUVES) {
     const params = new URLSearchParams();
-    const pays = overrides.pays ?? profile.pays ?? '';
-    const niveau = overrides.niveau ?? profile.niveau ?? '';
-    const classe = overrides.classe ?? profile.classe ?? '';
-    const serie = overrides.serie ?? profile.serie ?? '';
+    // Pas de filtre implicite du profil : par défaut on parcourt tout le
+    // catalogue, et la recherche (q) porte sur toutes ses épreuves côté serveur.
+    const pays = overrides.pays ?? '';
+    const niveau = overrides.niveau ?? '';
+    const classe = overrides.classe ?? '';
+    const serie = overrides.serie ?? '';
     const matiere = overrides.matiere ?? '';
     const type = overrides.type ?? '';
     const annee = overrides.annee ?? '';
+    const q = String(overrides.q ?? '').trim();
     if (pays) params.set('pays', pays);
     if (niveau) params.set('niveau', niveau);
     if (classe) params.set('classe', classe);
@@ -333,13 +395,17 @@
     if (matiere) params.set('matiere', matiere);
     if (type) params.set('type', type);
     if (annee) params.set('annee', annee);
+    if (q) params.set('q', q);
+    params.set('page', String(Math.max(1, Number(page) || 1)));
+    params.set('limite', String(limite));
     try {
       const res = await fetchWithTimeout(`${API_BASE_URL}/epreuves?${params.toString()}`, { headers: await authHeaders() }, 12000);
       const data = await res.json().catch(() => null);
       if (data && data.success) return data;
     } catch (_) {}
     try {
-      const p2 = new URLSearchParams(); if (niveau) p2.set('niveau', niveau); if (pays) p2.set('pays', pays);
+      const p2 = new URLSearchParams(); if (q) p2.set('q', q);
+      p2.set('page', String(Math.max(1, Number(page) || 1))); p2.set('limite', String(limite));
       const res = await fetchWithTimeout(`${API_BASE_URL}/epreuves?${p2.toString()}`, { headers: await authHeaders() }, 12000);
       const data = await res.json().catch(() => null);
       if (data && data.success) return data;
@@ -347,14 +413,13 @@
     return { success: false, epreuves: [], matieres: [], annees: [], series: [], classes: [] };
   }
 
-  function renderEpreuvesList(targetId, epreuves, metaId, searchText) {
+  function renderEpreuvesList(targetId, epreuves, metaId, total) {
     const el = $(targetId); if (!el) return;
-    const q = String(searchText || '').trim().toLowerCase();
-    let list = Array.isArray(epreuves) ? epreuves : [];
-    if (q) list = list.filter(e => [e.titre, e.matiere, e.annee, e.type, e.classe, e.serie, e.description, e.pays, e.niveau].filter(Boolean).join(' ').toLowerCase().includes(q));
-    if (metaId && $(metaId)) $(metaId).textContent = `${list.length} épreuve(s)`;
-    if (!list.length) { el.innerHTML = '<div class="ds-muted">Aucune épreuve trouvée pour ces paramètres.</div>'; return; }
-    el.innerHTML = list.slice(0, 80).map(e => {
+    const list = Array.isArray(epreuves) ? epreuves : [];
+    const totalAffiche = Number.isFinite(Number(total)) && Number(total) >= 0 ? Number(total) : list.length;
+    if (metaId && $(metaId)) $(metaId).textContent = `${totalAffiche} épreuve(s)`;
+    if (!list.length) { el.innerHTML = '<div class="ds-muted">Aucune épreuve trouvée pour ces paramètres. Utilisez « Réinitialiser » pour effacer les filtres.</div>'; return; }
+    el.innerHTML = list.map(e => {
       const isCorrige = e.type === 'corrige';
       const accessible = e.accessible === true || e.is_free === true || e.gratuit === true || (e.locked === false && e.locked !== undefined);
       const locked = isCorrige && !accessible;
@@ -372,67 +437,93 @@
     const ids = {
       search: `#epSearch${p}`, pays: `#epPays${p}`, niveau: `#epNiveau${p}`, classe: `#epClasse${p}`,
       matiere: `#epMatiere${p}`, type: `#epType${p}`, annee: `#epAnnee${p}`, serie: `#epSerie${p}`,
-      apply: `#epApplyBtn${p}`, reset: `#epResetBtn${p}`, meta: `#epMeta${p}`, list: p ? '#epreuvesPageList' : '#dashboardEpreuvesList'
+      apply: `#epApplyBtn${p}`, reset: `#epResetBtn${p}`, more: `#epMoreBtn${p}`, meta: `#epMeta${p}`, list: p ? '#epreuvesPageList' : '#dashboardEpreuvesList'
     };
     if (!$(ids.list)) return;
 
-    const matieres = Array.isArray(data.matieres) ? data.matieres : [];
-    const annees = Array.isArray(data.annees) ? data.annees : [];
-    const series = Array.isArray(data.series) ? data.series : [];
-    const classes = Array.isArray(data.classes) ? data.classes : [];
-    fillSelectOptions(ids.matiere, matieres, 'Toutes les matières');
-    fillSelectOptions(ids.annee, annees, 'Toutes');
-    fillSelectOptions(ids.serie, series.length ? series : (profile.serie ? [profile.serie] : []), 'Toutes');
-    fillSelectOptions(ids.classe, classes.length ? classes : (profile.classe ? [profile.classe] : []), 'Toutes');
+    // Menus complets : toutes les matières, toutes les années (2000 à
+    // aujourd'hui), toutes les classes et séries, quel que soit le filtre.
+    await chargerFacettesEpreuves();
+    fillSelectOptions(ids.matiere, listeMatieresEpreuves(), 'Toutes les matières');
+    fillSelectOptions(ids.annee, listeAnneesEpreuves(), 'Toutes');
+    fillSelectOptions(ids.serie, listeSeriesEpreuves(), 'Toutes');
+    fillSelectOptions(ids.classe, listeClassesEpreuves(), 'Toutes');
     // pays options
     const paysSel = $(ids.pays);
     if (paysSel) {
       const vals = [['', 'Mon pays / Tous']].concat(PAYS_LIST.map(([c,n]) => [c, `${n} (${c})`]));
       const cur = paysSel.value;
       paysSel.innerHTML = vals.map(([v,l]) => `<option value="${esc(v)}">${esc(l)}</option>`).join('');
-      if (cur) paysSel.value = cur; else if (profile.pays) paysSel.value = profile.pays;
+      if (cur) paysSel.value = cur;
     }
-    // defaults from profile
-    if ($(ids.niveau) && profile.niveau) $(ids.niveau).value = profile.niveau;
-    if ($(ids.classe) && profile.classe && !$(ids.classe).value) $(ids.classe).value = profile.classe;
-    if ($(ids.serie) && profile.serie && !$(ids.serie).value) $(ids.serie).value = profile.serie;
 
     const cacheKey = p || 'dash';
     if (!window.__epreuvesCache) window.__epreuvesCache = {};
     window.__epreuvesCache[cacheKey] = data.epreuves || [];
-    renderEpreuvesList(ids.list, data.epreuves || [], ids.meta, $(ids.search) ? $(ids.search).value : '');
+    const etatPage = {
+      page: Math.max(1, Number(data.page) || 1),
+      pages: Math.max(1, Number(data.pages) || 1),
+      total: Number.isFinite(Number(data.total)) ? Number(data.total) : (data.epreuves || []).length
+    };
+    let filtresCourants = null;
 
-    const apply = async () => {
-      const overrides = {
-        pays: $(ids.pays) ? $(ids.pays).value : (profile.pays || ''),
-        niveau: $(ids.niveau) ? $(ids.niveau).value : (profile.niveau || ''),
-        classe: $(ids.classe) ? $(ids.classe).value : (profile.classe || ''),
-        serie: $(ids.serie) ? $(ids.serie).value : (profile.serie || ''),
-        matiere: $(ids.matiere) ? $(ids.matiere).value : '',
-        type: $(ids.type) ? $(ids.type).value : '',
-        annee: $(ids.annee) ? $(ids.annee).value : ''
-      };
+    const majBoutonPlus = () => {
+      const bouton = $(ids.more);
+      if (!bouton) return;
+      bouton.style.display = etatPage.page < etatPage.pages ? '' : 'none';
+    };
+    renderEpreuvesList(ids.list, data.epreuves || [], ids.meta, etatPage.total);
+    majBoutonPlus();
+
+    const lireFiltres = () => ({
+      pays: $(ids.pays) ? $(ids.pays).value : '',
+      niveau: $(ids.niveau) ? $(ids.niveau).value : '',
+      classe: $(ids.classe) ? $(ids.classe).value : '',
+      serie: $(ids.serie) ? $(ids.serie).value : '',
+      matiere: $(ids.matiere) ? $(ids.matiere).value : '',
+      type: $(ids.type) ? $(ids.type).value : '',
+      annee: $(ids.annee) ? $(ids.annee).value : '',
+      q: $(ids.search) ? $(ids.search).value.trim() : ''
+    });
+
+    const apply = async (pageDemandee = 1, overridesFournis = null) => {
+      const overrides = overridesFournis || lireFiltres();
+      if (pageDemandee <= 1) filtresCourants = overrides;
       if ($(ids.list)) $(ids.list).innerHTML = '<div class="ds-muted">Chargement des épreuves…</div>';
-      const fresh = await loadEpreuves(profile, overrides);
-      window.__epreuvesCache[cacheKey] = fresh.epreuves || [];
-      if (Array.isArray(fresh.matieres) && fresh.matieres.length) fillSelectOptions(ids.matiere, fresh.matieres, 'Toutes les matières');
-      if (Array.isArray(fresh.annees) && fresh.annees.length) fillSelectOptions(ids.annee, fresh.annees, 'Toutes');
-      if (Array.isArray(fresh.series) && fresh.series.length) fillSelectOptions(ids.serie, fresh.series, 'Toutes');
-      if (Array.isArray(fresh.classes) && fresh.classes.length) fillSelectOptions(ids.classe, fresh.classes, 'Toutes');
-      renderEpreuvesList(ids.list, fresh.epreuves || [], ids.meta, $(ids.search) ? $(ids.search).value : '');
+      const fresh = await loadEpreuves(profile, overrides, pageDemandee, TAILLE_PAGE_EPREUVES);
+      const nouvelles = Array.isArray(fresh.epreuves) ? fresh.epreuves : [];
+      if (pageDemandee <= 1) {
+        window.__epreuvesCache[cacheKey] = nouvelles.slice();
+      } else {
+        if (!window.__epreuvesCache[cacheKey]) window.__epreuvesCache[cacheKey] = [];
+        const connus = new Set(window.__epreuvesCache[cacheKey].map(e => e.id));
+        nouvelles.forEach(e => { if (!connus.has(e.id)) { connus.add(e.id); window.__epreuvesCache[cacheKey].push(e); } });
+      }
+      etatPage.page = Math.max(1, Number(fresh.page) || pageDemandee);
+      etatPage.pages = Math.max(1, Number(fresh.pages) || 1);
+      etatPage.total = Number.isFinite(Number(fresh.total)) ? Number(fresh.total) : window.__epreuvesCache[cacheKey].length;
+      renderEpreuvesList(ids.list, window.__epreuvesCache[cacheKey], ids.meta, etatPage.total);
+      majBoutonPlus();
     };
     const reset = async () => {
       if ($(ids.search)) $(ids.search).value = '';
-      ['matiere','type','annee'].forEach(k => { if ($(ids[k])) $(ids[k]).value = ''; });
-      if ($(ids.pays)) $(ids.pays).value = profile.pays || '';
-      if ($(ids.niveau)) $(ids.niveau).value = profile.niveau || '';
-      if ($(ids.classe)) $(ids.classe).value = profile.classe || '';
-      if ($(ids.serie)) $(ids.serie).value = profile.serie || '';
-      await apply();
+      ['pays','matiere','type','annee','niveau','classe','serie'].forEach(k => { if ($(ids[k])) $(ids[k]).value = ''; });
+      await apply(1);
     };
-    if ($(ids.apply)) $(ids.apply).onclick = apply;
+    if ($(ids.apply)) $(ids.apply).onclick = () => apply(1);
+    if ($(ids.more)) $(ids.more).onclick = () => apply(etatPage.page + 1, filtresCourants || undefined);
     if ($(ids.reset)) $(ids.reset).onclick = reset;
-    if ($(ids.search)) $(ids.search).oninput = () => renderEpreuvesList(ids.list, window.__epreuvesCache[cacheKey] || [], ids.meta, $(ids.search).value);
+    if ($(ids.search)) {
+      // Recherche serveur sur tout le catalogue (pas seulement la page affichée).
+      let minuteurRecherche = null;
+      $(ids.search).oninput = () => {
+        if (minuteurRecherche) clearTimeout(minuteurRecherche);
+        minuteurRecherche = setTimeout(() => { minuteurRecherche = null; apply(1); }, 350);
+      };
+      $(ids.search).onkeydown = (e) => {
+        if (e.key === 'Enter') { e.preventDefault(); if (minuteurRecherche) clearTimeout(minuteurRecherche); apply(1); }
+      };
+    }
   }
 
   // ── Exercices dashboard ──

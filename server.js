@@ -5014,7 +5014,8 @@ async function handleListerEpreuvesTypes(req, res) {
       matiere: lire('matiere', 60),
       type: lire('type', 10),
       nature: lire('nature', 20).toLowerCase(),
-      annee: lire('annee', 4)
+      annee: lire('annee', 4),
+      q: lire('q', 80)
     };
     if (filtres.pays && !validatePaysCode(filtres.pays)) {
       sendJson(res, 400, { success: false, error: 'code pays invalide' });
@@ -5091,7 +5092,8 @@ async function handleGetEpreuves(req, res) {
       matiere: sanitizeString(url.searchParams.get('matiere') || '', 60),
       type: sanitizeString(url.searchParams.get('type') || '', 10),
       nature: sanitizeString(url.searchParams.get('nature') || '', 20).toLowerCase(),
-      annee: sanitizeString(url.searchParams.get('annee') || '', 4)
+      annee: sanitizeString(url.searchParams.get('annee') || '', 4),
+      q: sanitizeString(url.searchParams.get('q') || '', 80)
     };
     if (filtres.pays && !validatePaysCode(filtres.pays)) {
       sendJson(res, 400, { success: false, error: 'code pays invalide' });
