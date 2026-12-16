@@ -413,6 +413,31 @@
     return { success: false, epreuves: [], matieres: [], annees: [], series: [], classes: [] };
   }
 
+  // Télécharge une épreuve type (document original) avec le jeton de session.
+  // Le serveur exige un élève connecté : un simple lien <a href> n'envoie
+  // pas l'en-tête Authorization et reçoit 401.
+  async function telechargerFichierType(nomFichier) {
+    const nom = String(nomFichier || '');
+    if (!nom) return;
+    try {
+      const res = await fetchWithTimeout(`${API_BASE_URL}/epreuves-types/${encodeURIComponent(nom)}`, { headers: await authHeaders() }, 20000);
+      if (res.status === 401) { alert('Connexion requise pour télécharger cette épreuve.'); return; }
+      if (!res.ok) { alert('Téléchargement impossible : ' + nom); return; }
+      const blob = await res.blob();
+      if (!blob.size) { alert('Fichier vide ou indisponible'); return; }
+      const url = URL.createObjectURL(blob);
+      const lien = document.createElement('a');
+      lien.href = url;
+      lien.download = nom;
+      lien.style.display = 'none';
+      document.body.appendChild(lien);
+      lien.click();
+      setTimeout(() => { try { lien.remove(); URL.revokeObjectURL(url); } catch (_) {} }, 30000);
+    } catch (_) {
+      alert('Téléchargement impossible : ' + nom);
+    }
+  }
+
   function renderEpreuvesList(targetId, epreuves, metaId, total) {
     const el = $(targetId); if (!el) return;
     const list = Array.isArray(epreuves) ? epreuves : [];
@@ -426,10 +451,22 @@
       const typeBadge = isCorrige ? badgeSpan('Corrigé', 'badge-info') : badgeSpan('Sujet', 'badge-success');
       const lockBadge = locked ? badgeSpan('Accès requis', 'badge-warning') : (accessible ? badgeSpan('Accessible', 'badge-success') : '');
       const meta = [e.matiere, e.pays, e.niveau, e.classe, e.serie ? 'Série '+e.serie : '', e.annee].filter(Boolean).join(' · ');
-      const dlUrl = e.id ? `${API_BASE_URL}/epreuves/${encodeURIComponent(e.id)}/telecharger` : (e.fichier_url && /^https?:/i.test(e.fichier_url) ? e.fichier_url : '');
-      const action = dlUrl && !locked ? `<a class="btn btn-secondary" href="${esc(dlUrl)}" target="_blank" rel="noopener">Ouvrir / Télécharger</a>` : (locked ? `<span class="ds-muted" style="font-size:.9rem;">Corrigé disponible après déblocage.</span>` : '');
+      const formats = Array.isArray(e.formats) ? e.formats : [];
+      const formatDirect = e.telechargementDirect || String(e.id || '').startsWith('type:')
+        ? (formats.find(f => f && (f.format === 'pdf' || /\.pdf$/i.test(f.nom || ''))) || formats[0] || null)
+        : null;
+      let action = '';
+      if (formatDirect && formatDirect.nom) {
+        action = `<button type="button" class="btn btn-secondary" data-dl-type="${esc(formatDirect.nom)}">Ouvrir / Télécharger</button>`;
+      } else {
+        const dlUrl = e.id ? `${API_BASE_URL}/epreuves/${encodeURIComponent(e.id)}/telecharger` : (e.fichier_url && /^https?:/i.test(e.fichier_url) ? e.fichier_url : '');
+        action = dlUrl && !locked ? `<a class="btn btn-secondary" href="${esc(dlUrl)}" target="_blank" rel="noopener">Ouvrir / Télécharger</a>` : (locked ? `<span class="ds-muted" style="font-size:.9rem;">Corrigé disponible après déblocage.</span>` : '');
+      }
       return `<div class="card"><div class="card-body" style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:flex-start;"><div style="flex:1;min-width:220px;"><div class="ds-row" style="gap:6px;flex-wrap:wrap;margin-bottom:6px;">${typeBadge}${lockBadge}</div><div style="font-weight:700;font-size:1rem;">${esc(e.titre || 'Épreuve')}</div><div class="ds-muted" style="font-size:.9rem;margin-top:4px;">${esc(meta || '—')}</div>${e.description ? `<div style="margin-top:6px;font-size:.9rem;">${esc(e.description)}</div>` : ''}</div><div class="ds-row" style="gap:8px;align-items:center;">${action}</div></div></div>`;
     }).join('');
+    el.querySelectorAll('[data-dl-type]').forEach(btn => {
+      btn.onclick = () => telechargerFichierType(btn.getAttribute('data-dl-type'));
+    });
   }
 
   async function setupEpreuvesUI(profile, data, prefix = '') {

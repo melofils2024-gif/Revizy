@@ -551,9 +551,17 @@ function consommerIllustrationJour(userId) {
 const ILLUSTRATION_ENTITLEMENT_TTL_MS = 30_000;
 const illustrationEntitlementCache = new Map();
 
-/** Vrai si l'utilisateur est connecté et (abonné payant OU sous le quota gratuit). */
+/** Vrai si la requête vient d'un administrateur autorisé (MFA géré à part). */
+async function estAdminConnecte(req) {
+  const ent = await getEntitlements(req);
+  return Boolean(ent && ent.isAdmin);
+}
+
+/** Vrai si l'utilisateur est connecté et (abonné payant OU admin OU sous le quota gratuit). */
 async function illustrationAutorisee(req, userId) {
   if (!userId) return false;
+  // Les administrateurs ont des illustrations illimitées et gratuites.
+  if (await estAdminConnecte(req)) return true;
   const uid = String(userId);
   const cached = illustrationEntitlementCache.get(uid);
   if (cached && Date.now() - cached.at < ILLUSTRATION_ENTITLEMENT_TTL_MS) return cached.valeur;
@@ -577,20 +585,20 @@ async function estAbonnePayant(userId) {
 
 // ── Quotas et journaux d'illustration ──
 
-function logImage(req, quoted, detail) {
+async function logImage(req, quoted, detail) {
   const ts = new Date().toISOString().slice(11, 23);
-  const uid = userIdFromRequest(req);
+  const uid = await userIdFromRequest(req);
   console.info(`[image ${ts}] ${quoted} — utilisateur=${uid || 'non-connecte'} — ${detail}`);
 }
 
-function warnQuota(req, metric, detail, phase) {
+async function warnQuota(req, metric, detail, phase) {
   const ts = new Date().toISOString().slice(11, 23);
-  const uid = userIdFromRequest(req);
+  const uid = await userIdFromRequest(req);
   console.warn(`[image ${ts}] [quota ${metric}] ${detail} — utilisateur=${uid || 'non-connecte'} — phase=${phase}`);
 }
 
 /** Identité de la requête, pour les journaux d'illustration (non produites en clair). */
-function userIdFromRequest(req) {
+async function userIdFromRequest(req) {
   try {
     const token = getBearerToken(req);
     if (!token) return null;
@@ -598,7 +606,7 @@ function userIdFromRequest(req) {
       const entry = illustrationTestTokens.get(token);
       if (entry) return entry.id;
     }
-    const user = payments.getUserFromToken(token);
+    const user = await payments.getUserFromToken(token);
     return user && user.id ? String(user.id) : null;
   } catch (_) {
     return null;
@@ -3994,9 +4002,9 @@ async function handleAiImage(req, res) {
   // L'illustration est réservée aux utilisateurs connectés. Un visiteur non
   // identifié obtient toujours des réponses textuelles simples (comportement déjà
   // du chatbot), jamais d'illustration, même si le quota est disponible.
-  const uid = userIdFromRequest(req);
+  const uid = await userIdFromRequest(req);
   if (!uid) {
-    logImage(req, 'acces', 'refusé : visiteur non connecté (illustration réservée aux membres)');
+    await logImage(req, 'acces', 'refusé : visiteur non connecté (illustration réservée aux membres)');
     sendJson(res, 403, {
       success: false,
       code: 'IMAGE_NON_CONNECTE',
@@ -4005,9 +4013,12 @@ async function handleAiImage(req, res) {
     return;
   }
 
+  // Administrateur : gratuit et illimité, le compteur quotidien n'est pas touché.
+  const estAdmin = await estAdminConnecte(req);
+
   // Abonné payant : illustrations à volonté (sous réserve du budget global).
   // Utilisateur gratuit : plafonné à 5 illustrations par jour (reset 00:00 UTC).
-  const autorisé = await illustrationAutorisee(req, uid);
+  const autorisé = estAdmin || await illustrationAutorisee(req, uid);
   if (!autorisé) {
     const reste = illustrationsRestantes(uid);
     logImage(req, 'quota', `refusé : quota quotidien d'illustration dépassé (reste=${reste})`);
@@ -4037,7 +4048,7 @@ async function handleAiImage(req, res) {
           image: `data:${cf.image.mimeType};base64,${cf.image.data}`,
           legende: cf.text || ''
         });
-        consommerIllustrationJour(uid);
+        if (!estAdmin) consommerIllustrationJour(uid);
         logImage(req, 'ok', 'illustration Cloudflare (FLUX.1 schnell) rendue — quota quotidien décrémenté');
         return;
       }
@@ -4068,7 +4079,7 @@ async function handleAiImage(req, res) {
         image: `data:${resultatGemini.image.mimeType};base64,${resultatGemini.image.data}`,
         legende: resultatGemini.text || ''
       });
-      consommerIllustrationJour(uid);
+      if (!estAdmin) consommerIllustrationJour(uid);
       logImage(req, 'ok', 'illustration Gemini rendue — quota quotidien décrémenté');
       return;
     }
@@ -4099,7 +4110,7 @@ async function handleAiImage(req, res) {
       image: `data:image/svg+xml;base64,${Buffer.from(svg, 'utf8').toString('base64')}`,
       legende: 'Schéma généré à partir de la réponse'
     });
-    consommerIllustrationJour(uid);
+    if (!estAdmin) consommerIllustrationJour(uid);
     logImage(req, 'ok', 'illustration SVG (repli modèle de texte) rendue — quota quotidien décrémenté');
     return;
   }
@@ -8284,7 +8295,7 @@ async function route(req, res) {
         compteurIllustrationJour.delete(String(userId));
       }
       const reqTest = { url: '/v1/ai/image', method: 'POST', headers: { authorization: 'Bearer ' + token } };
-      const uidFromRequest = userIdFromRequest(reqTest);
+      const uidFromRequest = await userIdFromRequest(reqTest);
       const quota = compteurIllustrationJour.get(String(userId));
       sendJson(res, 200, {
         success: true,
