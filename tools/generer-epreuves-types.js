@@ -23,6 +23,43 @@ function main() {
   fs.mkdirSync(SORTIE, { recursive: true });
 
   const catalogue = [];
+
+  // Catalogue compact : les grands blocs répétés (sources, source, programme)
+  // sont stockés une seule fois dans des registres, et chaque document n'en
+  // garde qu'une référence courte (« g0 », « s1 », « p2 »). Sans cela, le
+  // catalogue dépasserait 500 Mo avec plus de 130 000 documents.
+  const sourcesGroupes = [];
+  const indexGroupeSources = new Map();
+  const sourcesUniques = [];
+  const indexSource = new Map();
+  const programmes = [];
+  const indexProgramme = new Map();
+  const refGroupeSources = (groupe) => {
+    const cle = JSON.stringify(groupe);
+    if (!indexGroupeSources.has(cle)) {
+      indexGroupeSources.set(cle, sourcesGroupes.length);
+      sourcesGroupes.push(groupe);
+    }
+    return 'g' + indexGroupeSources.get(cle);
+  };
+  const refSource = (source) => {
+    const cle = JSON.stringify(source);
+    if (!indexSource.has(cle)) {
+      indexSource.set(cle, sourcesUniques.length);
+      sourcesUniques.push(source);
+    }
+    return 's' + indexSource.get(cle);
+  };
+  const refProgramme = (programme) => {
+    if (!programme) return null;
+    const cle = JSON.stringify(programme);
+    if (!indexProgramme.has(cle)) {
+      indexProgramme.set(cle, programmes.length);
+      programmes.push(programme);
+    }
+    return 'p' + indexProgramme.get(cle);
+  };
+
   for (const document of DOCUMENTS) {
     const base = path.join(SORTIE, document.fichier);
 
@@ -49,9 +86,9 @@ function main() {
       type: document.type,
       // Nature : absente pour la session nationale (documents historiques).
       ...(document.nature ? { nature: document.nature } : {}),
-      source: { nom: document.sourceNom, url: document.sourceUrl, licence: document.licence },
-      sources: Array.isArray(document.sources) ? document.sources : [],
-      programme: document.programme || null,
+      source: refSource({ nom: document.sourceNom, url: document.sourceUrl, licence: document.licence }),
+      sources: refGroupeSources(Array.isArray(document.sources) ? document.sources : []),
+      programme: refProgramme(document.programme || null),
       formats: [
         { format: 'pdf', nom: document.fichier + '.pdf', octets: pdf.length },
         { format: 'docx', nom: document.fichier + '.docx', octets: docx.length }
@@ -63,7 +100,15 @@ function main() {
 
   fs.writeFileSync(
     path.join(SORTIE, 'catalogue.json'),
-    JSON.stringify({ genereLe: new Date().toISOString().slice(0, 10), documents: catalogue }, null, 2),
+    // Minifié : le catalogue pèse plusieurs dizaines de Mo, l'indentation
+    // n'apportait rien et multipliait le poids par deux.
+    JSON.stringify({
+      genereLe: new Date().toISOString().slice(0, 10),
+      sourcesGroupes,
+      sourcesUniques,
+      programmes,
+      documents: catalogue
+    }),
     'utf8'
   );
   console.log(`\n${catalogue.length} document(s) — catalogue : epreuves/types/catalogue.json`);

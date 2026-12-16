@@ -5,7 +5,7 @@ services:
     plan: free
     # `npm run build` régénère epreuves/types/ (PDF, Word et catalogue) : ces
     # fichiers ne sont plus versionnés. La génération est du Node pur et dure
-    # une quinzaine de secondes.
+    # quelques minutes (plus de 129 000 documents, ~259 000 fichiers).
     buildCommand: npm install && npm run build
     startCommand: npm start
     healthCheckPath: /

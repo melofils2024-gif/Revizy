@@ -661,16 +661,49 @@ function catalogueEpreuvesTypes() {
     const brut = fs.readFileSync(fichier, 'utf8');
     const catalogue = JSON.parse(brut);
     const documents = Array.isArray(catalogue.documents) ? catalogue.documents : [];
-    cacheTypes = { moment: stats.mtimeMs, catalogue: { documents } };
+    const resultat = {
+      documents,
+      // Registres du catalogue compact : les documents renvoient « g0 », « s0 »
+      // ou « p0 » au lieu de recopier les mêmes blocs des milliers de fois.
+      sourcesGroupes: Array.isArray(catalogue.sourcesGroupes) ? catalogue.sourcesGroupes : [],
+      sourcesUniques: Array.isArray(catalogue.sourcesUniques) ? catalogue.sourcesUniques : [],
+      programmes: Array.isArray(catalogue.programmes) ? catalogue.programmes : []
+    };
+    cacheTypes = { moment: stats.mtimeMs, catalogue: resultat };
     return cacheTypes.catalogue;
   } catch (e) {
-    return { documents: [] };
+    return { documents: [], sourcesGroupes: [], sourcesUniques: [], programmes: [] };
   }
+}
+
+/** Développe une référence courte (« g0 », « s1 », « p2 ») d'un catalogue compact. */
+function resoudreReference(valeur, registre) {
+  if (typeof valeur !== 'string') return valeur;
+  const index = Number(valeur.slice(1));
+  return Array.isArray(registre) && Number.isInteger(index) && index >= 0 && index < registre.length
+    ? registre[index]
+    : null;
+}
+
+function sourceDocument(doc, cat) {
+  const valeur = resoudreReference(doc && doc.source, cat && cat.sourcesUniques);
+  return valeur && typeof valeur === 'object' ? valeur : {};
+}
+
+function sourcesDocument(doc, cat) {
+  const valeur = resoudreReference(doc && doc.sources, cat && cat.sourcesGroupes);
+  return Array.isArray(valeur) ? valeur : [];
+}
+
+function programmeDocument(doc, cat) {
+  const valeur = resoudreReference(doc && doc.programme, cat && cat.programmes);
+  return valeur && typeof valeur === 'object' ? valeur : null;
 }
 
 /** Liste publique des épreuves types (métadonnées uniquement). */
 function listerEpreuvesTypes() {
-  return catalogueEpreuvesTypes().documents.map(doc => ({
+  const cat = catalogueEpreuvesTypes();
+  return cat.documents.map(doc => ({
     id: doc.id,
     titre: doc.titre,
     description: doc.description || '',
@@ -683,9 +716,9 @@ function listerEpreuvesTypes() {
     type: doc.type || 'sujet',
     // « national » par défaut : les documents historiques n'ont pas le champ.
     nature: doc.nature || 'national',
-    source: doc.source || {},
-    sources: Array.isArray(doc.sources) ? doc.sources : [],
-    programme: doc.programme || null,
+    source: sourceDocument(doc, cat),
+    sources: sourcesDocument(doc, cat),
+    programme: programmeDocument(doc, cat),
     formats: Array.isArray(doc.formats) ? doc.formats : []
   }));
 }
@@ -720,18 +753,30 @@ function listerEpreuvesTypes() {
  */
 function filtrerEpreuvesTypes(filtres = {}) {
   const f = filtres || {};
-  return listerEpreuvesTypes().filter(doc => {
-    if (f.pays && doc.pays && String(doc.pays).toUpperCase() !== String(f.pays).toUpperCase()) return false;
-    if (f.niveau && doc.niveau !== String(f.niveau).toLowerCase()) return false;
-    if (f.matiere && doc.matiere && groupeMatiere(doc.matiere) !== groupeMatiere(f.matiere)) return false;
-    if (f.type && doc.type !== normaliserType(f.type)) return false;
-    if (f.nature && (doc.nature || 'national') !== String(f.nature)) return false;
-    if (f.annee && doc.annee && String(doc.annee) !== String(f.annee)) return false;
+  // Filtrage direct sur les documents du catalogue : inutile de recopier
+  // 130 000 métadonnées à chaque requête.
+  // Les contrôles simples passent d'abord : le groupe de matière (qui
+  // normalise du texte) n'est calculé que pour les documents déjà retenus.
+  const niveau = f.niveau ? String(f.niveau).toLowerCase() : null;
+  const type = f.type ? normaliserType(f.type) : null;
+  const nature = f.nature ? String(f.nature) : null;
+  const annee = f.annee ? String(f.annee) : null;
+  const classe = f.classe ? String(f.classe) : null;
+  const serie = f.serie ? String(f.serie) : null;
+  const pays = f.pays ? String(f.pays).toUpperCase() : null;
+  const groupeRecherche = f.matiere ? groupeMatiere(f.matiere) : null;
+  return catalogueEpreuvesTypes().documents.filter(doc => {
+    if (pays && doc.pays && String(doc.pays).toUpperCase() !== pays) return false;
+    if (niveau && doc.niveau !== niveau) return false;
+    if (type && doc.type !== type) return false;
+    if (nature && (doc.nature || 'national') !== nature) return false;
+    if (annee && doc.annee && String(doc.annee) !== annee) return false;
     // Comme côté élève : un document sans classe (ou sans série) vaut
     // pour toutes les classes (ou toutes les séries). Un filtre strict
     // ici vidait la liste de tous les élèves d'une série donnée.
-    if (f.classe && doc.classe && doc.classe !== String(f.classe)) return false;
-    if (f.serie && doc.serie && doc.serie !== String(f.serie)) return false;
+    if (classe && doc.classe && doc.classe !== classe) return false;
+    if (serie && doc.serie && doc.serie !== serie) return false;
+    if (groupeRecherche && doc.matiere && groupeMatiere(doc.matiere) !== groupeRecherche) return false;
     if (f.q && !correspondRecherche(
       [doc.titre, doc.description, doc.matiere, doc.examen, doc.annee, doc.type, doc.classe, doc.serie, doc.niveau],
       f.q
@@ -741,7 +786,7 @@ function filtrerEpreuvesTypes(filtres = {}) {
 }
 
 /** Présente un document du catalogue comme une épreuve du catalogue élève. */
-function presenterEpreuveType(doc) {
+function presenterEpreuveType(doc, cat) {
   return {
     // Préfixe « type: » : le front sait qu'il s'agit d'un téléchargement
     // direct, et l'identifiant ne peut pas être confondu avec un UUID.
@@ -757,7 +802,7 @@ function presenterEpreuveType(doc) {
     type: doc.type || 'sujet',
     // « national » par défaut : les documents historiques n'ont pas le champ.
     nature: doc.nature || 'national',
-    source: doc.source || {},
+    source: sourceDocument(doc, cat),
     // Document original : rediffusion libre, donc gratuit et accessible.
     isFree: true,
     price: 0,
@@ -810,13 +855,14 @@ function facettesEpreuvesTypes(liste) {
  *            limite: number, facettes: object}}
  */
 function listerEpreuvesTypesPagines(filtres = {}, pagination = {}) {
+  const cat = catalogueEpreuvesTypes();
   const tous = filtrerEpreuvesTypes(filtres);
   const { page, limite } = normaliserPagination(pagination);
   const pages = Math.max(1, Math.ceil(tous.length / limite));
   const pageSure = Math.min(Math.max(1, page), pages);
   const debut = (pageSure - 1) * limite;
   return {
-    epreuves: tous.slice(debut, debut + limite).map(presenterEpreuveType),
+    epreuves: tous.slice(debut, debut + limite).map(doc => presenterEpreuveType(doc, cat)),
     total: tous.length,
     page: pageSure,
     pages,
