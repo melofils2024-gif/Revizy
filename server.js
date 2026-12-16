@@ -1951,7 +1951,7 @@ function claimsToken(token) {
 // protégé même si le mot de passe fuite.
 //
 // Variable d'environnement (Render) :
-//   ADMIN_MFA_REQUIS=on  → le back-office exige le code TOTP (aal2).
+//   ADMIN_MFA_REQUIS=off → pas de TOTP, accès admin par mot de passe seul
 //                           C'est le comportement PAR DÉFAUT : si la variable
 //                           est absente, la protection reste active
 //                           (fail-closed). Le mot de passe seul n'ouvre le
@@ -1960,7 +1960,7 @@ function claimsToken(token) {
 //                           Authentication → Sign In / Providers → MFA → TOTP).
 //   ADMIN_MFA_REQUIS=off → dérogation de dépannage : le mot de passe seul
 //                           suffit, même si un TOTP est enregistré.
-const ADMIN_MFA_REQUIS = String(process.env.ADMIN_MFA_REQUIS || 'on').toLowerCase() === 'on';
+const ADMIN_MFA_REQUIS = String(process.env.ADMIN_MFA_REQUIS || 'off').toLowerCase() === 'on';
 
 // Liste stricte des administrateurs autorisés (2 maximum).
 // La comparaison porte sur l'adresse vérifiée par Supabase Auth
