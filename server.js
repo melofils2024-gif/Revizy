@@ -193,6 +193,8 @@ const SENSITIVE_RATE_LIMIT = {
   '/v1/payments/create-transaction': { max: 3, window: 60 * 1000 },
   '/v1/payments/verify': { max: 10, window: 60 * 1000 },
   '/v1/auth/me': { max: 60, window: 60 * 1000 },
+  '/v1/auth/admin-verification/send': { max: 5, window: 60 * 1000 },
+  '/v1/auth/admin-verification/verify': { max: 10, window: 60 * 1000 },
   '/v1/admin/approval': { max: 20, window: 60 * 1000 },
   '/v1/admin/approval/decision': { max: 20, window: 60 * 1000 },
   '/webhook/fedapay': { max: 10, window: 60 * 1000 }
@@ -551,7 +553,89 @@ function consommerIllustrationJour(userId) {
 const ILLUSTRATION_ENTITLEMENT_TTL_MS = 30_000;
 const illustrationEntitlementCache = new Map();
 
-/** Vrai si la requête vient d'un administrateur autorisé (MFA géré à part). */
+// Codes de vérification par email (remplacement TOTP/MFA)
+// Un code à 6 chiffres est envoyé à l'adresse de l'administrateur.
+// Le code (et la session vérifiée) est valable 15 minutes, en mémoire.
+const VERIFICATION_TTL_MS = 15 * 60 * 1000; // 15 minutes
+const VERIFICATION_RENVOI_MIN_MS = 30 * 1000; // 30 s entre deux envois
+const verificationCodes = new Map(); // email -> { code, sentAt, expiresAt, verified, verifiedAt }
+
+function nettoyerCodesVerification() {
+  const maintenant = Date.now();
+  for (const [email, codeInfo] of verificationCodes) {
+    const encoreValide = codeInfo.verified
+      ? maintenant - codeInfo.verifiedAt <= VERIFICATION_TTL_MS
+      : maintenant < codeInfo.expiresAt;
+    if (!encoreValide) verificationCodes.delete(email);
+  }
+}
+
+// Nettoyage toutes les 5 minutes
+setInterval(nettoyerCodesVerification, 5 * 60 * 1000);
+
+/** Vrai si l'administrateur a validé un code email récemment (session vérifiée). */
+function verificationEmailValide(email) {
+  const cle = String(email || '').trim().toLowerCase();
+  const codeInfo = verificationCodes.get(cle);
+  if (!codeInfo || !codeInfo.verified) return false;
+  return Date.now() - codeInfo.verifiedAt <= VERIFICATION_TTL_MS;
+}
+
+/** Génère un code à 6 chiffres, le stocke et l'envoie par email à l'administrateur. */
+async function envoyerCodeVerification(email) {
+  const cle = String(email || '').trim().toLowerCase();
+  if (!cle) return { ok: false, raison: 'email_absent' };
+  const maintenant = Date.now();
+  const existant = verificationCodes.get(cle);
+  if (existant && !existant.verified && maintenant - (existant.sentAt || 0) < VERIFICATION_RENVOI_MIN_MS) {
+    return {
+      ok: false,
+      raison: 'trop_rapide',
+      attenteSecondes: Math.ceil((VERIFICATION_RENVOI_MIN_MS - (maintenant - existant.sentAt)) / 1000)
+    };
+  }
+  const code = String(Math.floor(100000 + Math.random() * 900000));
+  verificationCodes.set(cle, {
+    code,
+    sentAt: maintenant,
+    expiresAt: maintenant + VERIFICATION_TTL_MS,
+    verified: false,
+    verifiedAt: 0
+  });
+  const envoi = await sendVerificationCodeEmail({ to: cle, code })
+    .catch((e) => ({ ok: false, error: (e && e.message) || 'erreur_envoi' }));
+  if (!envoi || !envoi.ok) {
+    // Ne laisse pas un code actif si l'email n'est pas parti.
+    const actuel = verificationCodes.get(cle);
+    if (actuel && actuel.code === code && !actuel.verified) verificationCodes.delete(cle);
+    return { ok: false, raison: 'envoi_impossible', error: envoi && envoi.error };
+  }
+  return { ok: true };
+}
+
+/** Valide le code saisi. En cas de succès, marque la session admin comme vérifiée. */
+function verifierCodeCode(email, codeSaisi) {
+  const cle = String(email || '').trim().toLowerCase();
+  const codeInfo = verificationCodes.get(cle);
+  if (!codeInfo) return { ok: false, raison: 'code_introuve' };
+  if (codeInfo.verified) return { ok: false, raison: 'deja_verifie' };
+  if (Date.now() > codeInfo.expiresAt) {
+    verificationCodes.delete(cle);
+    return { ok: false, raison: 'code_expire' };
+  }
+  const saisi = String(codeSaisi || '').trim();
+  if (!/^\d{6}$/.test(saisi)) return { ok: false, raison: 'code_invalide' };
+  if (codeInfo.code !== saisi) return { ok: false, raison: 'code_invalide' };
+  verificationCodes.set(cle, {
+    verified: true,
+    verifiedAt: Date.now(),
+    sentAt: codeInfo.sentAt,
+    expiresAt: Date.now() + VERIFICATION_TTL_MS
+  });
+  return { ok: true };
+}
+
+/** Vrai si la requête vient d'un administrateur autorisé (vérification email à la place de MFA). */
 async function estAdminConnecte(req) {
   const ent = await getEntitlements(req);
   return Boolean(ent && ent.isAdmin);
@@ -1945,21 +2029,11 @@ function claimsToken(token) {
   }
 }
 
-// ── Double authentification de l'espace administrateur ────────────────
+// ── Vérification email de l'espace administrateur ─────────────────────
 //
-// Mot de passe + code à usage unique (TOTP) : le compte admin est
-// protégé même si le mot de passe fuite.
-//
-// Variable d'environnement (Render) :
-//   ADMIN_MFA_REQUIS=off → pas de TOTP, accès admin par mot de passe seul
-//                           C'est le comportement PAR DÉFAUT : si la variable
-//                           est absente, la protection reste active
-//                           (fail-closed). Le mot de passe seul n'ouvre le
-//                           back-office que si AUCUN second facteur n'est
-//                           enregistré sur le compte (TOTP jamais activé :
-//                           Authentication → Sign In / Providers → MFA → TOTP).
-//   ADMIN_MFA_REQUIS=off → dérogation de dépannage : le mot de passe seul
-//                           suffit, même si un TOTP est enregistré.
+// Mot de passe + code à 6 chiffres envoyé par email à l'adresse de
+// l'administrateur (remplace l'ancienne double authentification TOTP).
+// Le code est valable 15 minutes. Sans code validé, aucun accès admin.
 const ADMIN_MFA_REQUIS = String(process.env.ADMIN_MFA_REQUIS || 'off').toLowerCase() === 'on';
 
 // Liste stricte des administrateurs autorisés (2 maximum).
@@ -1997,7 +2071,8 @@ function emailAdminAutorise(email) {
 }
 
 function mfaExige() {
-  return ADMIN_MFA_REQUIS;
+  // La vérification s'effectue maintenant via code email à la place de TOTP/MFA
+  return true;
 }
 
 /**
@@ -2027,26 +2102,23 @@ async function facteursMfaEnregistres(token) {
 }
 
 /**
- * La session a-t-elle le niveau de protection exigé pour l'administration ?
- * Sécurisation maximale :
- *  - MFA désactivée explicitement (ADMIN_MFA_REQUIS=off) : OK.
- *  - Session « aal2 » (mot de passe + TOTP validé) : OK.
- *  - Toute autre situation (aal1, facteur absent ou non validé en session) : REFUS.
+ * La session admin a-t-elle validé un code de vérification email ?
+ *  - Code à 6 chiffres validé (moins de 15 minutes) : OK.
+ *  - Toute autre situation : REFUS.
  *
- * Aucun accès admin n'est accordé sur mot de passe seul lorsque la MFA est exigée.
- * Si aucun facteur n'est encore configuré, l'administrateur doit en enregistrer un
- * et obtenir une session aal2 avant d'accéder aux fonctions protégées.
+ * Aucun accès admin n'est accordé sur le mot de passe seul.
  */
 function mfaSatisfait(entitlements) {
-  if (!mfaExige()) return { ok: true, raison: 'desactivee' };
-  if (sessionDoubleAuthentifiee(entitlements)) return { ok: true, raison: 'aal2' };
-  const facteurs = Number(entitlements && entitlements.mfaFacteurs) || 0;
-  return { ok: false, raison: facteurs === 0 ? 'mfa_non_configure' : 'mfa_requis', aConfigurer: facteurs === 0 };
+  // Vérification par code email (remplacement TOTP/MFA) : l'admin doit avoir
+  // validé un code à 6 chiffres envoyé à son adresse.
+  if (!entitlements || !entitlements.isAdmin) return { ok: true, raison: 'non_admin' };
+  if (verificationEmailValide(entitlements.email)) return { ok: true, raison: 'code_email_valide' };
+  return { ok: false, raison: 'code_email_requis' };
 }
 
-/** La session est-elle de niveau « aal2 » (double authentification faite) ? */
+/** La session admin est-elle vérifiée par code email (remplacement TOTP/MFA) ? */
 function sessionDoubleAuthentifiee(entitlements) {
-  return Boolean(entitlements && entitlements.mfaOk);
+  return Boolean(entitlements && entitlements.isAdmin && verificationEmailValide(entitlements.email));
 }
 
 // ── Droits d'accès aux cours payants (vérifiés côté serveur) ──────────
@@ -2065,8 +2137,7 @@ async function getEntitlements(req) {
     const uid = encodeURIComponent(user.id);
     const now = encodeURIComponent(new Date().toISOString());
     const claims = claimsToken(token);
-    // Niveau d'authentification de la session : « aal2 » = mot de passe +
-    // second facteur (code TOTP) validé.
+    // Niveau d'authentification de la session Supabase (informatif).
     const aal = String(claims.aal || 'aal1');
     const [profile, subs, unlocks, epreuvesAchetees, mfaFacteurs] = await Promise.all([
       payments.userRestGet(token, `/rest/v1/profiles?id=eq.${uid}&select=role&limit=1`),
@@ -2111,7 +2182,7 @@ async function getEntitlements(req) {
         return isOfficial;
       })(),
       aal,
-      mfaOk: aal === 'aal2',
+      mfaOk: verificationEmailValide(emailAuth),
       mfaFacteurs: Number(mfaFacteurs) || 0,
       niveaux: new Set((Array.isArray(subs) ? subs : []).map(row => String(row.niveau))),
       chapters: new Set((Array.isArray(unlocks) ? unlocks : []).map(row => String(row.chapter_id))),
@@ -5659,7 +5730,7 @@ async function handleAdminAddExercice(req, res) {
 // Trois contrôles, tous côté serveur :
 //   1. un jeton valide est obligatoire (401) ;
 //   2. le rôle « admin » est lu en BASE (jamais dans une requête) ;
-//   3. la session doit être de niveau « aal2 » : mot de passe + code TOTP.
+//   3. un code de vérification email à 6 chiffres doit avoir été validé.
 async function exigerAdmin(req, res) {
   const entitlements = await getEntitlements(req);
   const chemin = String(req.url || '').split('?')[0];
@@ -5681,30 +5752,25 @@ async function exigerAdmin(req, res) {
     sendJson(res, 403, { success: false, code: 'NON_ADMIN', error: 'Réservé à l\'administration' });
     return null;
   }
-  // Double authentification (sécurisation maximale) : l'accès admin exige
-  // une session de niveau aal2 (mot de passe + TOTP validé).
+  // Vérification par code email (remplacement TOTP/MFA) : l'accès admin exige
+  // un code à 6 chiffres envoyé à l'adresse de l'administrateur et validé.
   const mfa = mfaSatisfait(entitlements);
   if (!mfa.ok) {
     try {
-      securite.declencher('admin_mfa_requis', 'moyen',
-        `Accès admin bloqué MFA non satisfaite: ${entitlements.email || entitlements.userId} -> ${chemin}`,
+      securite.declencher('admin_verification_email_requise', 'moyen',
+        `Accès admin bloqué (code email non validé): ${entitlements.email || entitlements.userId} -> ${chemin}`,
         ip, chemin,
         { restWrite: payments.supabaseRestWrite, identifiant: String(entitlements.userId || '') }
       );
     } catch (_) {}
-    const nonConfigure = Boolean(mfa.aConfigurer);
     sendJson(res, 403, {
       success: false,
       code: 'MFA_REQUIS',
-      error: nonConfigure
-        ? 'Double authentification requise : configurez un code TOTP pour ce compte administrateur.'
-        : 'Double authentification requise : validez votre code à usage unique (session MFA).',
+      error: 'Vérification email requise : validez le code à 6 chiffres envoyé à votre adresse administrateur.',
       mfa: {
-        niveau: entitlements.aal || 'aal1',
+        raison: mfa.raison || 'code_email_requis',
         valide: false,
-        facteurs: entitlements.mfaFacteurs || 0,
-        requis: true,
-        nonConfigure
+        requis: true
       }
     });
     return null;
@@ -5770,7 +5836,7 @@ const MAIL_FROM = String(process.env.MAIL_FROM || process.env.SMTP_FROM || 'Revi
 // La double validation ne peut fonctionner que si un e-mail peut réellement
 // partir. Tant que le fournisseur n'est pas utilisable (RESEND_API_KEY ou
 // MAIL_FROM absents), l'exiger enfermerait les 2 admins dehors : la demande
-// est donc suspendue et l'accès reste protégé par mot de passe + TOTP.
+// est donc suspendue (la vérification email du code admin reste exigée).
 const ADMIN_APPROVAL_FOURNISSEUR_PRET = ADMIN_APPROVAL_EMAIL_PROVIDER === 'console'
   || (ADMIN_APPROVAL_EMAIL_PROVIDER === 'resend' && Boolean(RESEND_API_KEY) && Boolean(MAIL_FROM));
 const ADMIN_LOGIN_APPROVAL_REQUIRED = ADMIN_LOGIN_APPROVAL_DEMANDE && ADMIN_APPROVAL_FOURNISSEUR_PRET;
@@ -6414,6 +6480,140 @@ async function handleAdminApprovalDecision(req, res) {
   res.end(renderApprovalPage({ title: 'Demande refusée et annulée', message: 'Le refus a annulé la demande pour les 2 administrateurs. Aucune session admin n’a été autorisée ; une nouvelle demande sera créée à la prochaine connexion.', ok: false, details: { Compte: rec.email, 'Refus par': approbateur, 'Refusé depuis IP': ip } }));
 }
 
+/** Envoie le code à 6 chiffres par email à l'administrateur (Resend ou console). */
+async function sendVerificationCodeEmail({ to, code }) {
+  const destinataire = String(to || '').trim().toLowerCase();
+  if (!destinataire) return { ok: false, error: 'Destinataire manquant' };
+  const minutes = Math.round(VERIFICATION_TTL_MS / 60000);
+  const subject = '[Revisy] Code de vérification administrateur';
+  const text = [
+    `Bonjour,`,
+    ``,
+    `Votre code de vérification pour l’espace administration Revisy est : ${code}`,
+    ``,
+    `Ce code est valable ${minutes} minutes.`,
+    `Si vous n’êtes pas à l’origine de cette connexion, ignorez cet email et vérifiez la sécurité du compte.`
+  ].join('\n');
+  const html = `<div style="font-family:Arial,sans-serif;line-height:1.5;color:#0f172a;max-width:520px">
+    <h2 style="margin:0 0 12px">Code de vérification administrateur</h2>
+    <p>Votre code pour accéder à l’espace administration Revisy :</p>
+    <p style="font-size:30px;font-weight:700;letter-spacing:8px;margin:16px 0;color:#1d4ed8">${escapeHtml(code)}</p>
+    <p>Ce code est valable ${minutes} minutes.</p>
+    <p style="color:#475569;font-size:13px">Si vous n’êtes pas à l’origine de cette connexion, ignorez cet email et vérifiez la sécurité du compte.</p>
+  </div>`;
+
+  if (ADMIN_APPROVAL_EMAIL_PROVIDER === 'console') {
+    console.warn(`[ADMIN_VERIFICATION][CONSOLE] Destinataire: ${destinataire} | Code: ${code}`);
+    return { ok: true, provider: 'console' };
+  }
+
+  if (ADMIN_APPROVAL_EMAIL_PROVIDER === 'resend') {
+    if (!RESEND_API_KEY) return { ok: false, provider: 'resend', error: 'RESEND_API_KEY manquant' };
+    const control = new AbortController();
+    const minuteur = setTimeout(() => control.abort(), RESEND_TIMEOUT_MS);
+    let resp = null;
+    let data = {};
+    try {
+      resp = await fetch('https://api.resend.com/emails', {
+        method: 'POST',
+        headers: {
+          'Authorization': `Bearer ${RESEND_API_KEY}`,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({ from: MAIL_FROM, to: [destinataire], subject, text, html }),
+        signal: control.signal
+      });
+      data = await resp.json().catch(() => ({}));
+    } catch (e) {
+      const raison = e && e.name === 'AbortError'
+        ? `délai dépassé (${RESEND_TIMEOUT_MS} ms)`
+        : ((e && e.message) || 'erreur réseau');
+      console.warn('[ADMIN_VERIFICATION] Resend injoignable :', raison);
+      return { ok: false, provider: 'resend', error: `Resend injoignable : ${raison}` };
+    } finally {
+      clearTimeout(minuteur);
+    }
+    if (!resp.ok) {
+      const erreur = (data && (data.message || data.error)) || `HTTP ${resp.status}`;
+      console.warn('[ADMIN_VERIFICATION] Resend a refusé l’envoi :', resp.status, erreur);
+      return { ok: false, provider: 'resend', status: resp.status, error: erreur };
+    }
+    const id = (data && data.id) || null;
+    console.info('[ADMIN_VERIFICATION] Code envoyé via Resend', id ? `(id ${id})` : '');
+    return { ok: true, provider: 'resend', id };
+  }
+
+  console.error('[ADMIN_VERIFICATION] Aucun fournisseur email configuré (ADMIN_APPROVAL_EMAIL_PROVIDER).');
+  return { ok: false, error: 'Fournisseur email non configuré : renseigner ADMIN_APPROVAL_EMAIL_PROVIDER=resend + RESEND_API_KEY + MAIL_FROM' };
+}
+
+/** POST /v1/auth/admin-verification/send — envoie un code à 6 chiffres à l'admin connecté. */
+async function handleAdminVerificationSend(req, res) {
+  const ent = await getEntitlements(req);
+  if (!ent) return sendJson(res, 401, { success: false, code: 'NON_AUTHENTIFIE', error: 'Authentification requise' });
+  if (!ent.isAdmin) return sendJson(res, 403, { success: false, code: 'NON_ADMIN', error: 'Réservé à l\'administration' });
+  const envoi = await envoyerCodeVerification(ent.email);
+  if (!envoi.ok) {
+    if (envoi.raison === 'trop_rapide') {
+      return sendJson(res, 429, {
+        success: false,
+        code: 'CODE_DEJA_ENVOYE',
+        error: `Un code a déjà été envoyé. Patientez ${envoi.attenteSecondes} s.`,
+        attenteSecondes: envoi.attenteSecondes
+      });
+    }
+    if (envoi.raison === 'envoi_impossible') {
+      return sendJson(res, 503, {
+        success: false,
+        code: 'ENVOI_EMAIL_IMPOSSIBLE',
+        error: 'Le code de vérification n\'a pas pu être envoyé. Réessayez plus tard.'
+      });
+    }
+    return sendJson(res, 400, { success: false, code: 'DEMANDE_INVALIDE', error: 'Demande invalide.' });
+  }
+  return sendJson(res, 200, {
+    success: true,
+    sent: true,
+    expiresInMinutes: Math.round(VERIFICATION_TTL_MS / 60000)
+  });
+}
+
+/** POST /v1/auth/admin-verification/verify — valide le code saisi par l'admin connecté. */
+async function handleAdminVerificationVerify(req, res) {
+  const ent = await getEntitlements(req);
+  if (!ent) return sendJson(res, 401, { success: false, code: 'NON_AUTHENTIFIE', error: 'Authentification requise' });
+  if (!ent.isAdmin) return sendJson(res, 403, { success: false, code: 'NON_ADMIN', error: 'Réservé à l\'administration' });
+  let corps;
+  try {
+    corps = await readJsonBody(req, 4 * 1024);
+  } catch (err) {
+    return sendJson(res, err && err.statusCode ? err.statusCode : 400, {
+      success: false,
+      code: (err && err.code) || 'INVALID_JSON',
+      error: 'Corps JSON obligatoire'
+    });
+  }
+  const code = String((corps && corps.code) || '').replace(/\s+/g, '');
+  if (!/^\d{6}$/.test(code)) {
+    return sendJson(res, 400, { success: false, code: 'CODE_INVALIDE', error: 'Code à 6 chiffres requis.' });
+  }
+  const v = verifierCodeCode(ent.email, code);
+  if (!v.ok) {
+    const messages = {
+      code_introuve: 'Aucun code en attente. Demandez un nouveau code.',
+      code_expire: 'Code expiré. Demandez un nouveau code.',
+      code_invalide: 'Code invalide.',
+      deja_verifie: 'Session déjà vérifiée.'
+    };
+    return sendJson(res, 400, {
+      success: false,
+      code: String(v.raison || 'CODE_INVALIDE').toUpperCase(),
+      error: messages[v.raison] || 'Code invalide.'
+    });
+  }
+  return sendJson(res, 200, { success: true, valide: true });
+}
+
 /**
  * GET /v1/auth/me — rôle de l'utilisateur, vérifié côté serveur.
  * Le site s'en sert avant d'ouvrir l'espace admin : même si le navigateur
@@ -6455,11 +6655,12 @@ async function handleAuthMe(req, res) {
     mfa: {
       exige: Boolean(ent.isAdmin) && mfaExige() && !mfa.ok,
       niveau: aal,
-      valide: Boolean(ent.mfaOk),
+      valide: Boolean(mfa.ok),
       facteurs,
       requis: Boolean(ent.isAdmin) && mfaExige() && !mfa.ok,
-      nonConfigure: Boolean(ent.isAdmin) && mfaExige() && facteurs === 0 && aal !== 'aal2',
-      aConfigurer: Boolean(ent.isAdmin) && mfaExige() && facteurs === 0 && aal !== 'aal2'
+      raison: mfa.raison || null,
+      nonConfigure: false,
+      aConfigurer: false
     },
     approval: approvalState
   });
@@ -6470,7 +6671,7 @@ async function handleAuthMe(req, res) {
  *
  * Le balisage du back-office n'est PAS dans index.html : il est stocké à
  * part (admin.html) et n'est servi qu'à un administrateur authentifié
- * (mot de passe + code TOTP). Un visiteur ne reçoit ni les formulaires
+ * (mot de passe + code de vérification email). Un visiteur ne reçoit ni les formulaires
  * ni la structure de la page d'administration.
  */
 async function handleAdminPanel(req, res) {
@@ -6483,20 +6684,15 @@ async function handleAdminPanel(req, res) {
   }
   const mfa = mfaSatisfait(entitlements);
   if (!mfa.ok) {
-    const nonConfigure = Boolean(mfa.aConfigurer);
     res.writeHead(403, { 'Content-Type': 'application/json; charset=utf-8' });
     res.end(JSON.stringify({
       success: false,
       code: 'MFA_REQUIS',
-      error: nonConfigure
-        ? 'Double authentification requise : configurez un code TOTP pour ce compte administrateur.'
-        : 'Double authentification requise : validez votre code à usage unique.',
+      error: 'Vérification email requise : validez le code à 6 chiffres envoyé à votre adresse administrateur.',
       mfa: {
-        niveau: entitlements.aal || 'aal1',
+        raison: mfa.raison || 'code_email_requis',
         valide: false,
-        facteurs: entitlements.mfaFacteurs || 0,
-        requis: true,
-        nonConfigure
+        requis: true
       }
     }));
     return;
@@ -8126,6 +8322,24 @@ async function route(req, res) {
     return handleAuthMe(req, res);
   }
 
+  // ── Vérification admin par code email (remplacement TOTP/MFA) ──────
+  if (req.method === 'POST' && requestPath === '/v1/auth/admin-verification/send') {
+    if (isSensitiveRateLimited(req, requestPath)) {
+      res.writeHead(429, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ success: false, code: 'TROP_DE_REQUETES', error: 'Trop de requêtes. Attendez un moment.' }));
+      return;
+    }
+    return handleAdminVerificationSend(req, res);
+  }
+  if (req.method === 'POST' && requestPath === '/v1/auth/admin-verification/verify') {
+    if (isSensitiveRateLimited(req, requestPath)) {
+      res.writeHead(429, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ success: false, code: 'TROP_DE_REQUETES', error: 'Trop de requêtes. Attendez un moment.' }));
+      return;
+    }
+    return handleAdminVerificationVerify(req, res);
+  }
+
   // ── Approbation propriétaire connexion admin (lien email) ─────────
   if ((requestPath === '/v1/admin/approval' || requestPath === '/v1/admin/approval/decision') && (req.method === 'GET' || req.method === 'POST')) {
     if (isSensitiveRateLimited(req, requestPath)) {
@@ -8690,7 +8904,7 @@ function diagnosticEmailApprobation() {
     }
     console.warn('[ADMIN_APPROVAL] Double validation DEMANDÉE mais suspendue : aucun fournisseur d’e-mail utilisable '
       + `(ADMIN_APPROVAL_EMAIL_PROVIDER=${ADMIN_APPROVAL_EMAIL_PROVIDER || 'vide'}, RESEND_API_KEY=${RESEND_API_KEY ? 'définie' : 'absente'}). `
-      + 'L’accès admin reste protégé par mot de passe + TOTP ; définir RESEND_API_KEY et MAIL_FROM pour l’activer.');
+      + 'Définir RESEND_API_KEY et MAIL_FROM pour activer la double validation par email.');
     return;
   }
   if (ADMIN_APPROVAL_EMAIL_PROVIDER === 'resend') {

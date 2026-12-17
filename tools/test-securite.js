@@ -57,8 +57,8 @@ test('la base tient un journal des actions admin', sqlSecu.includes('admin_journ
 
 test('le navigateur n\'écrit plus le rôle',
   !appJs.includes("role: 'client'") && !/update\(\{[^}]*role:/.test(appJs));
-test('le client gère la double authentification',
-  appJs.includes('exigerDoubleAuthentification') && appJs.includes('mfa.challenge'));
+test('le client gère la vérification par code email',
+  appJs.includes('exigerDoubleAuthentification') && appJs.includes('admin-verification'));
 test('le client charge la page admin à la demande',
   appJs.includes('chargerPanneauAdmin') && appJs.includes('/admin-panel'));
 
@@ -74,9 +74,9 @@ test(`tous les handlers admin passent par exigerAdmin (${handlersAdmin.length} h
   `${appelsExiger} appels pour ${handlersAdmin.length} handlers`);
 test('la page admin teste elle-même l\'accès (404 plutôt que 401)',
   /async function handleAdminPanel[\s\S]{0,900}is_admin\(\)|async function handleAdminPanel[\s\S]{0,900}entitlements\.isAdmin/.test(serverJs));
-test('le contrôle admin exige le rôle ET la double authentification',
-  /async function exigerAdmin[\s\S]{0,1200}(mfaExige\(\)|mfaSatisfait\()/.test(serverJs)
-  && /function mfaSatisfait[\s\S]{0,600}mfaExige\(\)/.test(serverJs));
+test('le contrôle admin exige le rôle ET le code de vérification email',
+  /async function exigerAdmin[\s\S]{0,2500}(mfaExige\(\)|mfaSatisfait\()/.test(serverJs)
+  && /function mfaSatisfait[\s\S]{0,600}verificationEmailValide\(/.test(serverJs));
 test('les réponses admin ne sont pas mises en cache',
   /no-store/.test(serverJs));
 test('une réponse admin porte la protection no-store',
@@ -102,9 +102,9 @@ test('le back-office affiche l\'audit des administrateurs',
 test('la rétrogradation d\'un administrateur officiel est refusée',
   serverJs.includes('handleAdminRetrograderAdmin')
   && /ADMIN_EMAILS_OFFICIELS\.includes\(email\)/.test(serverJs));
-test('la double authentification est fail-closed par défaut',
-  /process\.env\.ADMIN_MFA_REQUIS \|\| 'on'/.test(serverJs),
-  'la variable absente doit laisser la protection active');
+test('la vérification email admin est toujours exigée',
+  /function mfaExige\(\)[\s\S]{0,200}return true;/.test(serverJs),
+  'mfaExige() doit retourner true');
 test('le serveur vérifie les seconds facteurs enregistrés sur le compte',
   serverJs.includes('/auth/v1/factors'));
 test('le client signale l\'absence de double authentification',

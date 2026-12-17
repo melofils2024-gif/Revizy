@@ -784,98 +784,91 @@
     await chargerVue(viewFromPath());
   }
 
-  // ── MFA & Auth (preserved) ──
-
-  function showMfaUi(title, bodyHtml, details = '') {
-    showGate(title, 'Vérification de sécurité requise.', bodyHtml, details);
-  }
+  // ── Vérification par code email (remplacement TOTP/MFA) ──
 
   async function handleAdminMfa(me) {
-    try {
-      const { data: factorsData, error: lfErr } = await supabase.auth.mfa.listFactors();
-      if (lfErr) throw lfErr;
-      const totp = (factorsData && factorsData.totp) ? factorsData.totp : [];
-      const verified = totp.filter(f => f.status === 'verified');
-      const unverified = totp.filter(f => f.status !== 'verified');
+    const email = (me && me.email) || 'votre adresse administrateur';
+    showGate('Vérification par email',
+      'Un code à 6 chiffres est envoyé à votre adresse email administrateur.',
+      `<div class="ds-stack" style="width:100%;max-width:380px;gap:10px;">
+        <div id="verifInfo" class="alert alert-info">Envoi du code…</div>
+        <div class="field"><label for="verifCode">Code de vérification</label><input class="input" id="verifCode" inputmode="numeric" autocomplete="one-time-code" placeholder="000000" maxlength="6"></div>
+        <div id="verifErr" class="alert alert-danger" style="display:none;"></div>
+        <button class="btn btn-primary" id="verifBtn" type="button">Valider</button>
+        <button class="btn btn-secondary" id="verifResendBtn" type="button">Renvoyer le code</button>
+        <button class="btn btn-ghost" id="verifSignOutBtn" type="button">Se déconnecter</button>
+      </div>`,
+      `Le code est valable 15 minutes. Adresse : ${email}.`);
 
-      if (verified.length > 0) {
-        const factor = verified[0];
-        const { data: ch, error: chErr } = await supabase.auth.mfa.challenge({ factorId: factor.id });
-        if (chErr) throw chErr;
-        showMfaUi('Validation de la connexion',
-          `<div class="ds-stack" style="width:100%;max-width:360px;text-align:left;gap:10px;">
-            <div class="alert alert-info">Saisissez le code à 6 chiffres généré par votre application d’authentification.</div>
-            <div class="field"><label for="mfaCode">Code de vérification</label><input class="input" id="mfaCode" inputmode="numeric" autocomplete="one-time-code" placeholder="000000" maxlength="8"></div>
-            <div id="mfaErr" class="alert alert-danger" style="display:none;"></div>
-            <button class="btn btn-primary" id="mfaVerifyBtn" type="button">Valider</button>
-            <button class="btn btn-secondary" id="mfaSignOutBtn" type="button">Se déconnecter</button>
-          </div>`,
-          'Saisissez le code à 6 chiffres de votre application d’authentification pour continuer.');
-        $('#mfaSignOutBtn').onclick = async () => { try { await supabase.auth.signOut(); } catch (_) {} showAdminLogin(); };
-        $('#mfaVerifyBtn').onclick = async () => {
-          const code = ($('#mfaCode').value || '').trim();
-          const err = $('#mfaErr'); err.style.display = 'none';
-          if (!code) { err.style.display=''; err.textContent='Code requis.'; return; }
-          $('#mfaVerifyBtn').disabled = true;
-          try {
-            const { error: vErr } = await supabase.auth.mfa.verify({ factorId: factor.id, challengeId: ch.id, code });
-            if (vErr) throw vErr;
-            await verifyAndEnter();
-          } catch (e) {
-            err.style.display=''; err.textContent = 'Code invalide ou expiré. Réessayez.';
-            $('#mfaVerifyBtn').disabled = false;
+    const info = $('#verifInfo');
+    const err = $('#verifErr');
+    const btn = $('#verifBtn');
+    const resendBtn = $('#verifResendBtn');
+
+    async function envoyerCode(manuel) {
+      if (err) err.style.display = 'none';
+      if (info) {
+        info.className = 'alert alert-info';
+        info.style.display = '';
+        info.textContent = manuel ? 'Envoi d’un nouveau code…' : 'Envoi du code…';
+      }
+      if (resendBtn) resendBtn.disabled = true;
+      try {
+        const r = await api('/auth/admin-verification/send', { method: 'POST' });
+        if (r.ok && r.data && r.data.success) {
+          if (info) {
+            info.className = 'alert alert-success';
+            info.textContent = `Code envoyé à ${email}. Vérifiez votre boîte de réception.`;
           }
-        };
+        } else {
+          const attente = r.data && r.data.attenteSecondes;
+          if (info) {
+            info.className = attente ? 'alert alert-warning' : 'alert alert-danger';
+            info.textContent = (r.data && r.data.error) || 'Envoi du code impossible. Réessayez.';
+          }
+        }
+      } catch (_) {
+        if (info) {
+          info.className = 'alert alert-danger';
+          info.textContent = 'Envoi du code impossible. Vérifiez votre connexion.';
+        }
+      } finally {
+        if (resendBtn) resendBtn.disabled = false;
+      }
+    }
+
+    const valider = async () => {
+      const champ = $('#verifCode');
+      const code = String((champ && champ.value) || '').replace(/\s+/g, '');
+      if (err) err.style.display = 'none';
+      if (!/^\d{6}$/.test(code)) {
+        if (err) { err.style.display = ''; err.textContent = 'Saisissez le code à 6 chiffres.'; }
         return;
       }
-
-      for (const f of unverified) { try { await supabase.auth.mfa.unenroll({ factorId: f.id }); } catch (_) {} }
-      const { data: en, error: enErr } = await supabase.auth.mfa.enroll({ factorType: 'totp', friendlyName: 'Revisy Administration' });
-      if (enErr) throw enErr;
-      const factorId = en && (en.id || (en.totp && en.totp.id));
-      const totpInfo = en && en.totp ? en.totp : {};
-      const qrSvg = totpInfo.qr_code || '';
-      const secret = totpInfo.secret || '';
-      const uri = totpInfo.uri || '';
-      showMfaUi('Activer la vérification en deux étapes',
-        `<div class="ds-stack" style="width:100%;max-width:420px;text-align:left;gap:10px;">
-          <div class="alert alert-info">Scannez ce QR code avec votre application d’authentification (Google Authenticator, Authy, etc.), puis saisissez le code généré.</div>
-          ${qrSvg ? `<div style="display:flex;justify-content:center;">${qrSvg.startsWith('<') ? qrSvg : `<img alt="QR code" src="${esc(qrSvg)}" style="max-width:220px;">`}</div>` : ''}
-          ${secret ? `<div class="field"><label>Clé secrète (si besoin)</label><input class="input" readonly value="${esc(secret)}"></div>` : ''}
-          <div class="field"><label for="mfaEnrollCode">Code de vérification</label><input class="input" id="mfaEnrollCode" inputmode="numeric" autocomplete="one-time-code" placeholder="000000" maxlength="8"></div>
-          <div id="mfaErr" class="alert alert-danger" style="display:none;"></div>
-          <button class="btn btn-primary" id="mfaEnrollBtn" type="button">Activer et valider</button>
-          <button class="btn btn-secondary" id="mfaSignOutBtn" type="button">Se déconnecter</button>
-        </div>`,
-        'Cette activation protège votre compte administrateur.');
-      $('#mfaSignOutBtn').onclick = async () => { try { await supabase.auth.signOut(); } catch (_) {} showAdminLogin(); };
-      $('#mfaEnrollBtn').onclick = async () => {
-        const code = ($('#mfaEnrollCode').value || '').trim();
-        const err = $('#mfaErr'); err.style.display = 'none';
-        if (!code) { err.style.display=''; err.textContent='Code requis.'; return; }
-        $('#mfaEnrollBtn').disabled = true;
-        try {
-          const { data: ch, error: chErr } = await supabase.auth.mfa.challenge({ factorId });
-          if (chErr) throw chErr;
-          const { error: vErr } = await supabase.auth.mfa.verify({ factorId, challengeId: ch.id, code });
-          if (vErr) throw vErr;
+      if (btn) btn.disabled = true;
+      try {
+        const r = await api('/auth/admin-verification/verify', { method: 'POST', body: JSON.stringify({ code }) });
+        if (r.ok && r.data && r.data.success) {
           await verifyAndEnter();
-        } catch (e) {
-          err.style.display=''; err.textContent = 'Activation impossible ou code invalide. Vérifiez l’horloge de votre appareil et réessayez.';
-          $('#mfaEnrollBtn').disabled = false;
+          return;
         }
-      };
-    } catch (e) {
-      showGate('Vérification indisponible', 'La vérification de sécurité n’a pas pu être préparée pour cette session.',
-        `<div class="ds-stack" style="width:100%;max-width:360px;gap:10px;">
-          <div class="alert alert-danger">${esc(e && e.message ? e.message : 'Erreur de vérification.')}</div>
-          <button class="btn btn-secondary" id="retryAdmin">Réessayer</button>
-          <button class="btn btn-ghost" id="mfaSignOutBtn">Se déconnecter</button>
-        </div>`,
-        'Réessayez dans un instant. Si le problème persiste, reconnectez-vous.');
-      const r = $('#retryAdmin'); if (r) r.onclick = () => verifyAndEnter();
-      const so = $('#mfaSignOutBtn'); if (so) so.onclick = async () => { try { await supabase.auth.signOut(); } catch (_) {} showAdminLogin(); };
-    }
+        if (err) { err.style.display = ''; err.textContent = (r.data && r.data.error) || 'Code invalide ou expiré. Réessayez.'; }
+      } catch (_) {
+        if (err) { err.style.display = ''; err.textContent = 'Vérification impossible. Réessayez.'; }
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    };
+
+    if (btn) btn.onclick = valider;
+    if (resendBtn) resendBtn.onclick = () => envoyerCode(true);
+    const champ = $('#verifCode');
+    if (champ) champ.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') valider(); });
+    const so = $('#verifSignOutBtn');
+    if (so) so.onclick = async () => { try { await supabase.auth.signOut(); } catch (_) {} showAdminLogin(); };
+
+    await envoyerCode(false);
+    if (champ) champ.focus();
   }
 
   async function verifyAndEnter() {

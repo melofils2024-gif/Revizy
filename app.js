@@ -4908,7 +4908,7 @@ async function verifierAdminServeur() {
     // Signaler clairement l'absence de double authentification (TOTP non configuré).
     const adminMfaAlerte = document.getElementById('adminMfaAlerte');
     if (adminMfaAlerte) {
-      adminMfaAlerte.style.display = (state.adminMfa && state.adminMfa.nonConfigure) ? 'block' : 'none';
+      adminMfaAlerte.style.display = (state.adminMfa && (state.adminMfa.nonConfigure || (state.adminMfa.requis && !state.adminMfa.valide))) ? 'block' : 'none';
     }
     adminVerifie = { userId: state.user.id, at: Date.now(), ok };
     if (!ok) {
@@ -4953,31 +4953,38 @@ async function chargerPanneauAdmin() {
   }
 }
 
-// ── Double authentification (code TOTP) ──────────────────────────────
-//
-// Le serveur exige une session de niveau « aal2 » pour l'espace
-// administrateur. Tout se passe ici : activation du secret, saisie du
-// code, vérification — puis la session est rafraîchie et le jeton
-// porte la double authentification.
+// ── Vérification par code email (administration) ─────────────────────
+// Un code à 6 chiffres est envoyé à l'adresse de l'administrateur.
+// Ce code remplace l'ancienne double authentification TOTP.
 
-/** État de la double authentification du compte connecté. */
-async function etatMfa() {
-  const vide = { niveau: 'aal1', facteurs: [], erreur: '' };
-  if (!supabaseClient) return vide;
-  try {
-    const { data, error } = await supabaseClient.auth.mfa.getAuthenticatorAssuranceLevel();
-    if (error) return { ...vide, erreur: error.message || '' };
-    return {
-      niveau: (data && data.currentLevel) || 'aal1',
-      prochain: (data && data.nextLevel) || 'aal2',
-      facteurs: (data && data.currentAuthenticationMethods) || []
-    };
-  } catch (e) {
-    return { ...vide, erreur: e.message || '' };
-  }
+/** Envoie un code à 6 chiffres à l'adresse administrateur. */
+async function envoyerCodeVerificationAdmin() {
+  const token = await getAccessToken();
+  if (!token) throw new Error('Session expirée.');
+  const reponse = await fetch(`${API_BASE_URL}/auth/admin-verification/send`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }
+  });
+  const data = await reponse.json().catch(() => ({}));
+  if (!reponse.ok || !data.success) throw new Error(data.error || 'Envoi du code impossible.');
+  return data;
 }
 
-/** Modale de double authentification, construite à la volée. */
+/** Valide le code à 6 chiffres saisi. */
+async function verifierCodeVerificationAdmin(code) {
+  const token = await getAccessToken();
+  if (!token) throw new Error('Session expirée.');
+  const reponse = await fetch(`${API_BASE_URL}/auth/admin-verification/verify`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ code })
+  });
+  const data = await reponse.json().catch(() => ({}));
+  if (!reponse.ok || !data.success) throw new Error(data.error || 'Code invalide ou expiré.');
+  return data;
+}
+
+/** Modale de vérification, construite à la volée. */
 function creerModaleMfa() {
   let modal = document.getElementById('modalMfa');
   if (modal) return modal;
@@ -4986,7 +4993,7 @@ function creerModaleMfa() {
   modal.style.cssText = 'display:none; position:fixed; inset:0; background:rgba(15,23,42,0.65); z-index:10000; padding:24px 12px; overflow:auto;';
   modal.innerHTML = `
     <div style="max-width:460px; margin:0 auto; background:#fff; border-radius:16px; padding:24px; box-shadow:0 20px 50px rgba(0,0,0,0.3);">
-      <h3 id="mfaTitre" style="margin:0 0 10px; font-size:1.08rem; color:#0f172a;">Double authentification</h3>
+      <h3 id="mfaTitre" style="margin:0 0 10px; font-size:1.08rem; color:#0f172a;">Vérification par email</h3>
       <div id="mfaContenu"></div>
       <p id="mfaMsg" style="color:#b91c1c;font-size:0.83rem;margin:12px 0 0;display:none;"></p>
       <div id="mfaActions" style="display:flex; gap:10px; margin-top:18px; justify-content:flex-end;"></div>
@@ -5003,143 +5010,56 @@ function mfaMessage(texte) {
 }
 
 /**
- * Vérifie un code TOTP pour un facteur déjà activé.
- * Renvoie true si le code est accepté.
- */
-async function verifierCodeTotp(factorId) {
-  const { data: challenge, error: eChallenge } = await supabaseClient.auth.mfa.challenge({ factorId });
-  if (eChallenge) throw new Error(eChallenge.message || 'Défi impossible');
-  const code = String(document.getElementById('mfaCode')?.value || '').trim();
-  if (!code) throw new Error('Saisissez le code à 6 chiffres.');
-  const { error } = await supabaseClient.auth.mfa.verify({
-    factorId,
-    challengeId: challenge.id,
-    code
-  });
-  if (error) throw new Error(error.message || 'Code refusé');
-  return true;
-}
-
-/**
- * Demande la double authentification à l'administrateur.
- * - aucun facteur actif : propose l'activation (QR + secret) ;
- * - facteur actif : demande le code.
- * Renvoie true si la session passe en « aal2 ».
+ * Demande le code à 6 chiffres envoyé par email à l'administrateur.
+ * Renvoie true si le code saisi est validé par le serveur.
  */
 async function exigerDoubleAuthentification() {
-  const etat = await etatMfa();
   const modal = creerModaleMfa();
   const contenu = modal.querySelector('#mfaContenu');
   const actions = modal.querySelector('#mfaActions');
   const titre = modal.querySelector('#mfaTitre');
-
-  const fermer = () => { modal.style.display = 'none'; };
-  const reussite = async () => {
-    // La session doit être rafraîchie pour que le jeton porte « aal2 ».
-    try { await supabaseClient.auth.refreshSession(); } catch (_) { /* on tente quand même */ }
-    adminVerifie = { userId: null, at: 0, ok: false };
-    mfaMessage('');
-    fermer();
-    return true;
-  };
-
-  // ── Cas 1 : un code TOTP est déjà activé sur ce compte ──────────
-  const facteur = (etat.facteurs || []).find(f => f && (f.factor_type === 'totp' || f.method === 'totp'));
-  if (facteur) {
-    titre.textContent = 'Code de sécurité';
-    contenu.innerHTML = `
-      <p style="font-size:0.88rem;color:#475569;line-height:1.6;margin:0 0 6px;">
-        L'espace administrateur exige votre code à usage unique.
-      </p>
-      <input id="mfaCode" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="8"
-        placeholder="Code à 6 chiffres"
-        style="width:100%;padding:11px 12px;border-radius:8px;border:1px solid #cbd5e1;font-size:1.15rem;letter-spacing:4px;margin-top:10px;">
-    `;
-    actions.innerHTML = `
-      <button class="btn btn-ghost" id="mfaAnnuler">Annuler</button>
-      <button class="btn btn-primary" id="mfaValider">Valider</button>`;
-    modal.style.display = 'block';
-    const champ = document.getElementById('mfaCode');
-    if (champ) champ.focus();
-
-    const valider = async () => {
-      try {
-        mfaMessage('');
-        await verifierCodeTotp(facteur.id || facteur.factor_id);
-        await reussite();
-      } catch (e) {
-        mfaMessage(e.message || 'Code refusé');
-      }
-    };
-    document.getElementById('mfaValider').onclick = valider;
-    document.getElementById('mfaAnnuler').onclick = fermer;
-    if (champ) champ.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') valider(); });
-    return new Promise((resolve) => {
-      modal.querySelector('#mfaAnnuler').onclick = () => { fermer(); resolve(false); };
-    });
-  }
-
-  // ── Cas 2 : aucun facteur — on propose l'activation ─────────────
-  titre.textContent = 'Activer la double authentification';
+  titre.textContent = 'Vérification par email';
   contenu.innerHTML = `
-    <p style="font-size:0.88rem;color:#475569;line-height:1.6;margin:0;">
-      L'espace administrateur est protégé par un code à usage unique.
-      Scannez ce QR code avec une application d'authentification
-      (Google Authenticator, Authy, 1Password), puis saisissez le code affiché.
+    <p style="font-size:0.88rem;color:#475569;line-height:1.6;margin:0 0 6px;">
+      Un code à 6 chiffres a été envoyé à votre adresse email administrateur.
+      Saisissez-le pour continuer.
     </p>
-    <div id="mfaQr" style="margin:14px 0;text-align:center;"></div>
-    <p id="mfaSecret" style="font-size:0.76rem;color:#64748b;word-break:break-all;text-align:center;"></p>
-    <input id="mfaCode" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="8"
+    <input id="mfaCode" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6"
       placeholder="Code à 6 chiffres"
-      style="width:100%;padding:11px 12px;border-radius:8px;border:1px solid #cbd5e1;font-size:1.15rem;letter-spacing:4px;margin-top:10px;">
-  `;
+      style="width:100%;padding:11px 12px;border-radius:8px;border:1px solid #cbd5e1;font-size:1.15rem;letter-spacing:4px;margin-top:10px;">`;
   actions.innerHTML = `
-    <button class="btn btn-ghost" id="mfaAnnuler">Plus tard</button>
+    <button class="btn btn-ghost" id="mfaRenvoyer">Renvoyer le code</button>
     <button class="btn btn-primary" id="mfaValider">Valider</button>`;
   modal.style.display = 'block';
-
-  let factorId = null;
-  try {
-    const { data, error } = await supabaseClient.auth.mfa.enroll({
-      factorType: 'totp',
-      friendlyName: 'Revisy — administration'
-    });
-    if (error) throw new Error(error.message || 'Activation impossible');
-    factorId = data && data.id;
-    const svg = data && data.totp ? data.totp.qr_code : '';
-    const secret = data && data.totp ? data.totp.secret : '';
-    const qr = document.getElementById('mfaQr');
-    if (qr && svg) {
-      // Le QR est affiché en image (data URL) : aucun script ne peut
-      // s'exécuter, même si la chaîne venait d'une source tierce.
-      const encodage = btoa(unescape(encodeURIComponent(svg)));
-      qr.innerHTML = `<img alt="QR code d'authentification" width="190" height="190" src="data:image/svg+xml;base64,${encodage}">`;
-    }
-    const elSecret = document.getElementById('mfaSecret');
-    if (elSecret && secret) elSecret.textContent = 'Clé manuelle : ' + secret;
-  } catch (e) {
-    mfaMessage(
-      (e.message || 'Activation impossible') +
-      ' — Si le message parle de MFA, active d\'abord le TOTP dans Supabase ' +
-      '(Authentication → Sign In / Providers → Multi-Factor Authentication).'
-    );
-  }
+  const champ = document.getElementById('mfaCode');
+  if (champ) champ.focus();
 
   const valider = async () => {
-    if (!factorId) return;
     try {
       mfaMessage('');
-      await verifierCodeTotp(factorId);
-      await reussite();
+      const code = String((champ && champ.value) || '').replace(/\s+/g, '');
+      await verifierCodeVerificationAdmin(code);
+      adminVerifie = { userId: null, at: 0, ok: false };
+      mfaMessage('');
+      modal.style.display = 'none';
+      return true;
     } catch (e) {
-      mfaMessage(e.message || 'Code refusé');
+      mfaMessage(e.message || 'Code invalide ou expiré.');
+      return false;
     }
   };
   document.getElementById('mfaValider').onclick = valider;
-  return new Promise((resolve) => {
-    const annuler = document.getElementById('mfaAnnuler');
-    if (annuler) annuler.onclick = () => { fermer(); resolve(false); };
-  });
+  document.getElementById('mfaRenvoyer').onclick = async () => {
+    try {
+      mfaMessage('');
+      await envoyerCodeVerificationAdmin();
+      mfaMessage('');
+    } catch (e) {
+      mfaMessage(e.message || 'Envoi impossible.');
+    }
+  };
+  if (champ) champ.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') valider(); });
+  return false;
 }
 
 async function go(viewId) {
