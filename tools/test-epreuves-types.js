@@ -53,7 +53,6 @@ function fauxSupabase() {
       else json(401, { message: 'invalid token' });
       return;
     }
-    if (url.pathname === '/auth/v1/factors') { json(200, { factors: [] }); return; }
     // PostgREST : aucune épreuve en base, aucune souscription. Le repli sur les
     // épreuves types doit donc s'appliquer pour l'élève connecté.
     json(200, []);

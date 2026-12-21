@@ -48,25 +48,22 @@ la liste par défaut du dépôt s'applique. Les **deux administrateurs officiels
 restent autorisés dans tous les cas : un administrateur légitime ne peut pas
 être verrouillé dehors par une configuration serveur obsolète.
 
-### 3. La double authentification est vérifiée côté serveur
+### 3. La vérification par code email est faite côté serveur
 
-Le serveur lit la revendication `aal` du jeton :
+Après le mot de passe, l'administrateur doit valider un code à 6 chiffres
+envoyé par email à son adresse Gmail officielle (compte Supabase Auth).
 
-- `aal1` : mot de passe seul ;
-- `aal2` : mot de passe + code à usage unique (TOTP) validé.
-
-`exigerAdmin()` refuse tout l'espace admin en `aal1`, avec un code
-`MFA_REQUIS`. Le contrôle est sur le serveur : modifier le JavaScript du
-navigateur, ou envoyer de faux en-têtes, ne donne rien.
-
-Cas particulier : si le compte n'a **aucun** second facteur enregistré, l'accès
-est toléré (sinon impossible d'entrer pour la première fois) mais il est
-**visible** (bandeau dans le back-office) et **tracé** (`admin_journal`).
-
-Activation du TOTP dans le projet Supabase :
-**Authentication → Sign In / Providers → Multi-Factor Authentication → TOTP**.
-
-Dérogation (dépannage uniquement) : `ADMIN_MFA_REQUIS=off` sur Render.
+- Le code est valable 15 minutes et à usage unique. Un code validé ouvre
+  l'accès admin pendant 15 minutes.
+- Sans code validé, `exigerAdmin()` refuse tout l'espace admin avec le code
+  `MFA_REQUIS` (403), et `/admin-panel` répond aussi 403.
+- Le contrôle est sur le serveur : modifier le JavaScript du navigateur, ou
+  envoyer de faux en-têtes, ne donne rien.
+- L'envoi passe par Resend (`ADMIN_APPROVAL_EMAIL_PROVIDER=resend`,
+  `RESEND_API_KEY`, `MAIL_FROM` avec domaine vérifié). Si l'email ne part pas,
+  l'accès reste fermé.
+- Routes : `POST /v1/auth/admin-verification/send` (5/min) et
+  `POST /v1/auth/admin-verification/verify` (10/min).
 
 ### 4. La page admin n'est pas un document public
 
@@ -159,7 +156,7 @@ Les réponses d'administration ajoutent `Cache-Control: no-store`.
   un PDF public n'aurait aucun sens.
 - **Pas de double validation (quatre yeux) sur les publications.** Avec deux
   administrateurs, une validation croisée bloquerait la production quand l'un
-  des deux est absent. La trace dans `admin_journal` et le code TOTP par
+  des deux est absent. La trace dans `admin_journal` et le code email par
   personne suffisent pour l'instant ; si le volume de publications augmente,
   c'est la première brique à ajouter.
 - **Le code JavaScript de l'administration reste dans `app.js`.** Il est inerte
@@ -212,14 +209,14 @@ La chaîne de protection est désormais :
 2. `LIBERATION_ET_SECURITE_ADMIN.sql` nettoie les rôles et expulse les
    sessions ;
 3. le serveur exige en plus l'adresse vérifiée par Supabase Auth
-   (`ADMIN_EMAILS`), puis une session `aal2` dès qu'un TOTP est enregistré ;
+   (`ADMIN_EMAILS`), puis un code à 6 chiffres envoyé par email et validé ;
 4. chaque passage admin est journalisé.
 
 ## Règles d'or pour les administrateurs
 
 - Mots de passe **différents** entre les deux comptes admin, jamais réutilisés
   ailleurs.
-- Un code TOTP par personne, sur son téléphone (pas sur un PC partagé).
+- Le code email arrive sur la boîte Gmail personnelle de chaque administrateur ; ne jamais le communiquer.
 - Pas d'accès au back-office depuis un ordinateur partagé ou un cybercafé.
 - Le mot de passe admin n'est jamais envoyé par e-mail ni écrit dans un
   document.

@@ -55,16 +55,14 @@ const UTILISATEURS = {
   JETON_ACHETE: { id: '11111111-1111-4111-8111-111111111111', email: 'achete@test.bj', user_metadata: { name: 'Aline' } },
   JETON_SANS_ACHAT: { id: '22222222-2222-4222-8222-222222222222', email: 'essai@test.bj', user_metadata: {} },
   JETON_ABONNE: { id: '33333333-3333-4333-8333-333333333333', email: 'abo@test.bj', user_metadata: {} },
-  JETON_ADMIN: { id: '44444444-4444-4444-8444-444444444444', email: 'admin@test.bj', user_metadata: {} },
-  // Même administrateur, mais SANS second facteur validé (session « aal1 »).
-  JETON_ADMIN_SANS_MFA: { id: '55555555-5555-4555-8555-555555555555', email: 'admin2@test.bj', user_metadata: {} }
+  JETON_ADMIN: { id: '44444444-4444-4444-8444-444444444444', email: 'melofils2024@gmail.com', user_metadata: {} },
+  // Second administrateur officiel, sans code email validé.
+  JETON_ADMIN_SANS_MFA: { id: '55555555-5555-4555-8555-555555555555', email: 'dareitmahougnon@gmail.com', user_metadata: {} }
 };
 
 /**
- * Jeton de test au format JWT : le serveur lit la revendication « aal »
- * (niveau d'authentification) pour exiger la double authentification
- * sur l'espace administrateur.
- *   aal1 = mot de passe seul ; aal2 = mot de passe + code TOTP.
+ * Jeton de test au format JWT. La vérification admin se fait par un code
+ * à 6 chiffres envoyé par email (lus dans les logs en mode console).
  */
 function jetonTest(nom, aal) {
   const entete = Buffer.from(JSON.stringify({ alg: 'HS256', typ: 'JWT' })).toString('base64url');
@@ -202,14 +200,6 @@ function fauxSupabase() {
     if (url.pathname === '/auth/v1/user') {
       if (UTILISATEURS[nomCompte]) json(200, UTILISATEURS[nomCompte]);
       else json(401, { message: 'invalid token' });
-      return;
-    }
-
-    // Secondes facteurs TOTP enregistrés : les deux comptes d'administration
-    // en ont un (le serveur exige alors une session « aal2 »).
-    if (url.pathname === '/auth/v1/factors') {
-      const admin = nomCompte === 'JETON_ADMIN' || nomCompte === 'JETON_ADMIN_SANS_MFA';
-      json(200, { factors: admin ? [{ id: 'f1', friendly_name: 'TOTP', status: 'verified' }] : [], nextPage: null });
       return;
     }
 
@@ -394,7 +384,10 @@ async function patch(url, token, charge) {
       SUPABASE_ANON_KEY: 'jeton-anon-de-test',
       SUPABASE_SERVICE_KEY: 'jeton-service-de-test',
       // Liste stricte des administrateurs : le rôle « admin » seul ne suffit pas.
-      ADMIN_EMAILS: 'admin@test.bj,admin2@test.bj',
+      ADMIN_EMAILS: 'melofils2024@gmail.com,dareitmahougnon@gmail.com',
+      // Code de vérification email écrit dans les logs (mode console).
+      ADMIN_APPROVAL_EMAIL_PROVIDER: 'console',
+      ADMIN_LOGIN_APPROVAL_REQUIRED: 'off',
       EPREUVES_DIR: dossierEpreuves,
       FEDAPAY_SECRET_KEY: 'secret-de-test',
       FEDAPAY_PUBLIC_KEY: 'public-de-test',
@@ -605,6 +598,23 @@ async function patch(url, token, charge) {
     // 401 = non authentifié (aucun jeton) ; 403 = authentifié mais pas admin.
     test('un visiteur anonyme ne peut pas voir le back-office', adminAnonyme.status === 401,
       `statut ${adminAnonyme.status}`);
+
+    // Vérification admin par code email (lu dans les logs du serveur).
+    const envoiCode = await post(`${base}/v1/auth/admin-verification/send`, 'JETON_ADMIN', {});
+    let codeAdmin = null;
+    for (let i = 0; i < 40 && !codeAdmin; i++) {
+      const lignes = String(sortie).match(/\[ADMIN_VERIFICATION\]\[CONSOLE\][^\n]+/g) || [];
+      const m = lignes.length && lignes[lignes.length - 1].match(/Code: (\d{6})/);
+      if (m) codeAdmin = m[1];
+      else await attendre(50);
+    }
+    test('l\'envoi du code email admin réussit', envoiCode.status === 200,
+      `statut ${envoiCode.status}`);
+    const verifCode = codeAdmin
+      ? await post(`${base}/v1/auth/admin-verification/verify`, 'JETON_ADMIN', { code: codeAdmin })
+      : null;
+    test('le code email admin est validé', Boolean(verifCode) && verifCode.status === 200,
+      verifCode ? `statut ${verifCode.status}` : 'aucun code');
 
     const adminListe = await get(`${base}/v1/admin/epreuves`, 'JETON_ADMIN');
     test('l\'admin voit le catalogue complet', adminListe.status === 200

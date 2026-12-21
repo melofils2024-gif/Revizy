@@ -553,7 +553,7 @@ function consommerIllustrationJour(userId) {
 const ILLUSTRATION_ENTITLEMENT_TTL_MS = 30_000;
 const illustrationEntitlementCache = new Map();
 
-// Codes de vérification par email (remplacement TOTP/MFA)
+// Codes de vérification par email
 // Un code à 6 chiffres est envoyé à l'adresse de l'administrateur.
 // Le code (et la session vérifiée) est valable 15 minutes, en mémoire.
 const VERIFICATION_TTL_MS = 15 * 60 * 1000; // 15 minutes
@@ -2009,12 +2009,10 @@ function getBearerToken(req) {
  * déjà été validé par Supabase).
  *
  * Ce qu'on y lit :
- *   - « aal » : le niveau d'authentification de la session.
- *       aal1 = mot de passe seul ;
- *       aal2 = mot de passe + second facteur (code TOTP validé).
- *     C'est ce qui permet d'exiger une VRAIE double authentification pour
- *     l'espace administrateur, contrôlée côté serveur : modifier le
- *     navigateur ne change rien.
+ *   - « aal » : le niveau d'authentification de la session Supabase
+ *       (aal1 = mot de passe seul, aal2 = second facteur Supabase).
+ *     Il n'est pas utilisé pour protéger l'espace admin : celui-ci exige un
+ *     code de vérification envoyé par email.
  *   - « amr » : la liste des méthodes d'authentification utilisées.
  */
 function claimsToken(token) {
@@ -2032,9 +2030,8 @@ function claimsToken(token) {
 // ── Vérification email de l'espace administrateur ─────────────────────
 //
 // Mot de passe + code à 6 chiffres envoyé par email à l'adresse de
-// l'administrateur (remplace l'ancienne double authentification TOTP).
-// Le code est valable 15 minutes. Sans code validé, aucun accès admin.
-const ADMIN_MFA_REQUIS = String(process.env.ADMIN_MFA_REQUIS || 'off').toLowerCase() === 'on';
+// l'administrateur. Le code est valable 15 minutes. Sans code validé,
+// aucun accès admin.
 
 // Liste stricte des administrateurs autorisés (2 maximum).
 // La comparaison porte sur l'adresse vérifiée par Supabase Auth
@@ -2071,34 +2068,8 @@ function emailAdminAutorise(email) {
 }
 
 function mfaExige() {
-  // La vérification s'effectue maintenant via code email à la place de TOTP/MFA
+  // La vérification par code email est toujours exigée.
   return true;
-}
-
-/**
- * Nombre de seconds facteurs (TOTP) enregistrés sur le compte.
- * GET /auth/v1/factors avec le jeton de l'utilisateur : la liste ne contient
- * que SES propres facteurs. Si l'API refuse (404/403 : MFA non activé dans le
- * projet Supabase), aucun facteur ne peut être enregistré : le compte est
- * considéré comme « sans second facteur ».
- */
-async function facteursMfaEnregistres(token) {
-  const supabaseUrl = (process.env.SUPABASE_URL || DEFAULT_SUPABASE_URL).replace(/\/$/, '');
-  const anonKey = process.env.SUPABASE_ANON_KEY || DEFAULT_SUPABASE_ANON_KEY;
-  if (!supabaseUrl || !anonKey || !token) return 0;
-  try {
-    const res = await fetchDelai(`${supabaseUrl}/auth/v1/factors`, {
-      headers: { apikey: anonKey, Authorization: `Bearer ${token}`, Accept: 'application/json' }
-    });
-    if (!res.ok) return 0;
-    const data = await res.json().catch(() => null);
-    const list = Array.isArray(data)
-      ? data
-      : (data && Array.isArray(data.factors) ? data.factors : []);
-    return list.length;
-  } catch (e) {
-    return 0;
-  }
 }
 
 /**
@@ -2109,14 +2080,13 @@ async function facteursMfaEnregistres(token) {
  * Aucun accès admin n'est accordé sur le mot de passe seul.
  */
 function mfaSatisfait(entitlements) {
-  // Vérification par code email (remplacement TOTP/MFA) : l'admin doit avoir
-  // validé un code à 6 chiffres envoyé à son adresse.
+  // L'admin doit avoir validé un code à 6 chiffres envoyé à son adresse.
   if (!entitlements || !entitlements.isAdmin) return { ok: true, raison: 'non_admin' };
   if (verificationEmailValide(entitlements.email)) return { ok: true, raison: 'code_email_valide' };
   return { ok: false, raison: 'code_email_requis' };
 }
 
-/** La session admin est-elle vérifiée par code email (remplacement TOTP/MFA) ? */
+/** La session admin est-elle vérifiée par code email ? */
 function sessionDoubleAuthentifiee(entitlements) {
   return Boolean(entitlements && entitlements.isAdmin && verificationEmailValide(entitlements.email));
 }
@@ -2139,12 +2109,11 @@ async function getEntitlements(req) {
     const claims = claimsToken(token);
     // Niveau d'authentification de la session Supabase (informatif).
     const aal = String(claims.aal || 'aal1');
-    const [profile, subs, unlocks, epreuvesAchetees, mfaFacteurs] = await Promise.all([
+    const [profile, subs, unlocks, epreuvesAchetees] = await Promise.all([
       payments.userRestGet(token, `/rest/v1/profiles?id=eq.${uid}&select=role&limit=1`),
       payments.userRestGet(token, `/rest/v1/subscriptions?user_id=eq.${uid}&expires_at=gt.${now}&select=niveau`),
       payments.userRestGet(token, `/rest/v1/unlocked_chapters?user_id=eq.${uid}&select=chapter_id`),
-      payments.userRestGet(token, `/rest/v1/unlocked_epreuves?user_id=eq.${uid}&select=epreuve_id`),
-      facteursMfaEnregistres(token)
+      payments.userRestGet(token, `/rest/v1/unlocked_epreuves?user_id=eq.${uid}&select=epreuve_id`)
     ]);
     // L'adresse d'identité vient de Supabase Auth (GET /auth/v1/user), pas de
     // la colonne « profiles.email » : cette dernière est modifiable par
@@ -2183,7 +2152,6 @@ async function getEntitlements(req) {
       })(),
       aal,
       mfaOk: verificationEmailValide(emailAuth),
-      mfaFacteurs: Number(mfaFacteurs) || 0,
       niveaux: new Set((Array.isArray(subs) ? subs : []).map(row => String(row.niveau))),
       chapters: new Set((Array.isArray(unlocks) ? unlocks : []).map(row => String(row.chapter_id))),
       epreuves: new Set((Array.isArray(epreuvesAchetees) ? epreuvesAchetees : []).map(row => String(row.epreuve_id)))
@@ -5752,8 +5720,8 @@ async function exigerAdmin(req, res) {
     sendJson(res, 403, { success: false, code: 'NON_ADMIN', error: 'Réservé à l\'administration' });
     return null;
   }
-  // Vérification par code email (remplacement TOTP/MFA) : l'accès admin exige
-  // un code à 6 chiffres envoyé à l'adresse de l'administrateur et validé.
+  // Vérification par code email : l'accès admin exige un code à 6 chiffres
+  // envoyé à l'adresse de l'administrateur et validé.
   const mfa = mfaSatisfait(entitlements);
   if (!mfa.ok) {
     try {
@@ -6627,7 +6595,6 @@ async function handleAuthMe(req, res) {
   }
   const mfa = mfaSatisfait(ent);
   const aal = ent.aal || 'aal1';
-  const facteurs = Number(ent.mfaFacteurs) || 0;
 
   let approvalState = { required: false, approved: true };
   if (ent.isAdmin && ADMIN_LOGIN_APPROVAL_REQUIRED) {
@@ -6656,11 +6623,8 @@ async function handleAuthMe(req, res) {
       exige: Boolean(ent.isAdmin) && mfaExige() && !mfa.ok,
       niveau: aal,
       valide: Boolean(mfa.ok),
-      facteurs,
       requis: Boolean(ent.isAdmin) && mfaExige() && !mfa.ok,
-      raison: mfa.raison || null,
-      nonConfigure: false,
-      aConfigurer: false
+      raison: mfa.raison || null
     },
     approval: approvalState
   });
@@ -8322,7 +8286,7 @@ async function route(req, res) {
     return handleAuthMe(req, res);
   }
 
-  // ── Vérification admin par code email (remplacement TOTP/MFA) ──────
+  // ── Vérification admin par code email ──────────────────────────────
   if (req.method === 'POST' && requestPath === '/v1/auth/admin-verification/send') {
     if (isSensitiveRateLimited(req, requestPath)) {
       res.writeHead(429, { 'Content-Type': 'application/json' });

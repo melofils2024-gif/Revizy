@@ -63,11 +63,15 @@ test('le client charge la page admin à la demande',
   appJs.includes('chargerPanneauAdmin') && appJs.includes('/admin-panel'));
 
 // Toutes les fonctions qui gèrent l'espace admin doivent passer par
-// exigerAdmin (le contrôle unique : rôle en base + double authentification).
-// handleAdminPanel fait exception : il teste lui-même l'accès pour répondre
-// 404 (page inexistante) au lieu de 401/403.
+// exigerAdmin (le contrôle unique : rôle en base + code email validé).
+// Exceptions : handleAdminPanel (teste lui-même l'accès pour répondre 404),
+// handleAdminApprovalDecision (clic sur le lien email d'approbation) et
+// handleAdminVerificationSend/Verify (envoi et validation du code email,
+// accessibles avant que le code soit validé).
 const handlersAdmin = (serverJs.match(/async function handleAdmin\w+/g) || [])
-  .filter(nom => !nom.includes('handleAdminPanel'));
+  .filter(nom => !nom.includes('handleAdminPanel')
+    && !nom.includes('handleAdminApprovalDecision')
+    && !nom.includes('handleAdminVerification'));
 const appelsExiger = (serverJs.match(/await exigerAdmin\(req, res\)/g) || []).length;
 test(`tous les handlers admin passent par exigerAdmin (${handlersAdmin.length} handlers)`,
   handlersAdmin.length > 0 && appelsExiger >= handlersAdmin.length,
@@ -89,8 +93,8 @@ test('la décision admin ne lit jamais l\'e-mail de la colonne profil',
   'la colonne profiles.email est modifiable par l\'élève');
 test('l\'adresse de contrôle vient de Supabase Auth',
   serverJs.includes('user.email || claims.email'));
-test('la liste ADMIN_EMAILS est fail-closed quand elle est vide',
-  /ADMIN_EMAILS\.length > 0 && ADMIN_EMAILS\.includes\(e\)/.test(serverJs));
+test('l\'accès admin est limité aux deux adresses officielles',
+  /function emailAdminAutorise[\s\S]{0,400}ADMIN_EMAILS_OFFICIELS\.includes\(e\)/.test(serverJs));
 test('les deux administrateurs officiels sont toujours autorisés',
   serverJs.includes('ADMIN_EMAILS_OFFICIELS')
   && serverJs.includes('melofils2024@gmail.com')
@@ -105,10 +109,11 @@ test('la rétrogradation d\'un administrateur officiel est refusée',
 test('la vérification email admin est toujours exigée',
   /function mfaExige\(\)[\s\S]{0,200}return true;/.test(serverJs),
   'mfaExige() doit retourner true');
-test('le serveur vérifie les seconds facteurs enregistrés sur le compte',
-  serverJs.includes('/auth/v1/factors'));
-test('le client signale l\'absence de double authentification',
-  appJs.includes('adminMfaAlerte') && appJs.includes('nonConfigure'));
+test('le serveur n\'interroge plus les facteurs TOTP (vérification par code email)',
+  !serverJs.includes('/auth/v1/factors') && !serverJs.includes('facteursMfaEnregistres')
+  && serverJs.includes('sendVerificationCodeEmail'));
+test('le client signale la vérification email requise',
+  appJs.includes('adminMfaAlerte') && appJs.includes('admin-verification'));
 test('la liste d\'administrateurs par défaut contient les deux comptes',
   serverJs.includes('melofils2024@gmail.com,dareitmahougnon@gmail.com')
   && /slice\(0, 2\)/.test(serverJs));
@@ -142,17 +147,20 @@ console.log('\n═══ B. Essais HTTP (serveur réel + faux Supabase) ══�
 
 const UTILISATEURS = {
   ELEVE: { id: '11111111-1111-4111-8111-111111111111', email: 'eleve@test.bj', user_metadata: {} },
-  ADMIN: { id: '22222222-2222-4222-8222-222222222222', email: 'admin@test.bj', user_metadata: {} },
-  // Admin sans second facteur TOTP enregistré (jamais protégé) :
-  // l'accès doit rester possible mais signalé.
-  ADMIN_SANS_FACTOR: { id: '44444444-4444-4444-8444-444444444444', email: 'admin-sans-factor@test.bj', user_metadata: {} },
+  ADMIN: { id: '22222222-2222-4222-8222-222222222222', email: 'melofils2024@gmail.com', user_metadata: {} },
+  // Second administrateur officiel, sans code email validé : l'accès admin
+  // doit être refusé tant que le code n'est pas saisi.
+  ADMIN_SANS_FACTOR: { id: '44444444-4444-4444-8444-444444444444', email: 'dareitmahougnon@gmail.com', user_metadata: {} },
   // Compte pirate : rôle « admin » en base, colonne profiles.email modified
   // pour imiter le propriétaire, mais l'adresse vérifiée par Supabase Auth
   // n'est pas dans la liste ADMIN_EMAILS → accès refusé.
   INTRUS: { id: '55555555-5555-4555-8555-555555555555', email: 'pirate@test.bj', user_metadata: {} },
   // Administrateur officiel (adresse réelle du projet) : le serveur
   // refuse de le rétrograder (garde-fou anti-éviction).
-  OFFICIEL: { id: '66666666-6666-4666-8666-666666666666', email: 'melofils2024@gmail.com', user_metadata: {} }
+  OFFICIEL: { id: '66666666-6666-4666-8666-666666666666', email: 'melofils2024@gmail.com', user_metadata: {} },
+  // Compte admin non autorisé, jamais utilisé par l'API : sert à tester
+  // l'audit et la rétrogradation manuelle d'un intrus.
+  PIRATE2: { id: '77777777-7777-4777-8777-777777777777', email: 'pirate2@test.bj', user_metadata: {} }
 };
 
 function jetonTest(nom, aal) {
@@ -178,22 +186,21 @@ const NOM_PAR_JETON = new Map([
   [JETONS.INTRUS, 'INTRUS']
 ]);
 
-// Secondes facteurs TOTP enregistrés par compte.
-const FACTEURS_MFA = {
-  ADMIN: [{ id: 'facteur-1', friendly_name: 'TOTP', status: 'verified' }]
-};
+// Second code email validé par compte (géré par le serveur, en mémoire).
 
 const TABLES = {
   profiles: [
     { id: UTILISATEURS.ELEVE.id, email: UTILISATEURS.ELEVE.email, name: 'Élève', role: 'client', pays: 'BJ', classe: 'Tle', niveau: 'bac', user_token: 'ELEVE' },
     { id: UTILISATEURS.ADMIN.id, email: UTILISATEURS.ADMIN.email, name: 'Admin', role: 'admin', pays: 'BJ', classe: 'Tle', niveau: 'bac', user_token: 'ADMIN' },
-    { id: UTILISATEURS.ADMIN_SANS_FACTOR.id, email: UTILISATEURS.ADMIN_SANS_FACTOR.email, name: 'Admin sans TOTP', role: 'admin', pays: 'BJ', classe: 'Tle', niveau: 'bac', user_token: 'ADMIN_SANS_FACTOR' },
+    { id: UTILISATEURS.ADMIN_SANS_FACTOR.id, email: UTILISATEURS.ADMIN_SANS_FACTOR.email, name: 'Second admin', role: 'admin', pays: 'BJ', classe: 'Tle', niveau: 'bac', user_token: 'ADMIN_SANS_FACTOR' },
     // Le pirate a « copié » l'adresse du propriétaire dans la colonne du
     // profil (colonne que l'élève peut modifier) : cela ne doit RIEN
     // donner, la vérification se fait sur l'adresse de Supabase Auth.
     { id: UTILISATEURS.INTRUS.id, email: 'melofils2024@gmail.com', name: 'Intrus', role: 'admin', pays: 'BJ', classe: 'Tle', niveau: 'bac', user_token: 'INTRUS' },
     // Administrateur officiel : sa rétrogradation doit être refusée.
-    { id: UTILISATEURS.OFFICIEL.id, email: UTILISATEURS.OFFICIEL.email, name: 'Owner', role: 'admin', pays: 'BJ', classe: 'Tle', niveau: 'bac', user_token: 'OFFICIEL' }
+    { id: UTILISATEURS.OFFICIEL.id, email: UTILISATEURS.OFFICIEL.email, name: 'Owner', role: 'admin', pays: 'BJ', classe: 'Tle', niveau: 'bac', user_token: 'OFFICIEL' },
+    // Second intrus (jamais appelé avant l'audit), profil usurpant l'e-mail du propriétaire.
+    { id: UTILISATEURS.PIRATE2.id, email: 'melofils2024@gmail.com', name: 'Pirate 2', role: 'admin', pays: 'BJ', classe: 'Tle', niveau: 'bac', user_token: 'PIRATE2' }
   ],
   chapters: [
     {
@@ -261,12 +268,6 @@ function fauxSupabase() {
           user_metadata: UTILISATEURS[nomCompte].user_metadata || {}
         }))
       });
-      return;
-    }
-
-    // Facteurs TOTP enregistrés sur le compte de l'utilisateur.
-    if (url.pathname === '/auth/v1/factors') {
-      json(200, { factors: FACTEURS_MFA[nom] || [], nextPage: null });
       return;
     }
 
@@ -378,6 +379,33 @@ async function post(url, token, charge) {
   return { status: res.status, body, headers: res.headers };
 }
 
+function codeDepuisLogs(sortieFn, destinataire) {
+  const lignes = String(sortieFn()).match(/\[ADMIN_VERIFICATION\]\[CONSOLE\][^\n]+/g) || [];
+  const pourLui = lignes.filter(l => l.includes(`Destinataire: ${destinataire}`));
+  const derniere = pourLui[pourLui.length - 1];
+  const m = derniere && derniere.match(/Code: (\d{6})/);
+  return m ? m[1] : null;
+}
+
+/** Envoie un code email à l'admin, le lit dans les logs, puis le valide. */
+async function verifierCodeEmail(base, tokenNom, destinataire, sortieFn, avecEssaiFaux) {
+  const envoi = await post(`${base}/v1/auth/admin-verification/send`, tokenNom, {});
+  let code = null;
+  for (let i = 0; i < 40 && !code; i++) {
+    code = codeDepuisLogs(sortieFn, destinataire);
+    if (!code) await new Promise(r => setTimeout(r, 50));
+  }
+  let faux = null;
+  if (avecEssaiFaux && code) {
+    const mauvais = code === '000000' ? '111111' : '000000';
+    faux = await post(`${base}/v1/auth/admin-verification/verify`, tokenNom, { code: mauvais });
+  }
+  const verif = code
+    ? await post(`${base}/v1/auth/admin-verification/verify`, tokenNom, { code })
+    : null;
+  return { envoi, code, faux, verif };
+}
+
 async function demarrer(port, supabasePort, envExtra) {
   const base = `http://localhost:${port}`;
   const enfant = spawn(process.execPath, ['server.js'], {
@@ -391,7 +419,12 @@ async function demarrer(port, supabasePort, envExtra) {
       SUPABASE_SERVICE_KEY: 'jeton-service-de-test',
       // Liste stricte des administrateurs autorisés (le test s'appuie sur
       // elle : un rôle « admin » en base ne suffit pas).
-      ADMIN_EMAILS: 'admin@test.bj,admin-sans-factor@test.bj',
+      ADMIN_EMAILS: 'melofils2024@gmail.com,dareitmahougnon@gmail.com',
+      // Vérification admin par code email : le mode console écrit le code
+      // dans les logs du serveur, ce que le test lit pour le valider.
+      ADMIN_APPROVAL_EMAIL_PROVIDER: 'console',
+      // Double validation propriétaire désactivée pour isoler le code email.
+      ADMIN_LOGIN_APPROVAL_REQUIRED: 'off',
       FEDAPAY_API_URL: `http://127.0.0.1:${supabasePort}/v1`,
       FEDAPAY_SECRET_KEY: 'secret-de-test',
       FEDAPAY_PUBLIC_KEY: 'public-de-test',
@@ -434,11 +467,25 @@ async function demarrer(port, supabasePort, envExtra) {
     `statut ${panelEleve.status}`);
 
   const panelSansMfa = await get(`${base}/admin-panel`, 'ADMIN_SANS_MFA');
-  test('la page admin est refusée sans double authentification', panelSansMfa.status === 403,
+  test('la page admin est refusée sans code email validé', panelSansMfa.status === 403,
     `statut ${panelSansMfa.status}`);
 
+  // ── Vérification par code email de l'administrateur ────────────────
+  const verifAdmin = await verifierCodeEmail(base, 'ADMIN', UTILISATEURS.ADMIN.email, () => app.sortie(), true);
+  test('l\'envoi du code email admin réussit', verifAdmin.envoi.status === 200,
+    `statut ${verifAdmin.envoi.status} ${JSON.stringify(verifAdmin.envoi.body || {})}`);
+  test('un code email faux est refusé (400)', Boolean(verifAdmin.faux) && verifAdmin.faux.status === 400,
+    verifAdmin.faux ? `statut ${verifAdmin.faux.status}` : 'aucun code');
+  test('le code email admin est validé (200)', Boolean(verifAdmin.verif) && verifAdmin.verif.status === 200,
+    verifAdmin.verif ? `statut ${verifAdmin.verif.status}` : 'aucun code');
+  const rejeu = verifAdmin.code
+    ? await post(`${base}/v1/auth/admin-verification/verify`, 'ADMIN', { code: verifAdmin.code })
+    : null;
+  test('un code déjà utilisé est refusé (400)', Boolean(rejeu) && rejeu.status === 400,
+    rejeu ? `statut ${rejeu.status}` : 'aucun code');
+
   const panelAdmin = await get(`${base}/admin-panel`, 'ADMIN');
-  test('la page admin est servie à un admin doublement authentifié', panelAdmin.status === 200,
+  test('la page admin est servie à un admin vérifié par code email', panelAdmin.status === 200,
     `statut ${panelAdmin.status}`);
   test('la page admin servie contient bien le back-office',
     typeof panelAdmin.body === 'string' && panelAdmin.body.includes('view-admin-dashboard'));
@@ -456,27 +503,27 @@ async function demarrer(port, supabasePort, envExtra) {
   test('une API admin pour un élève est refusée (403)', apiEleve.status === 403,
     `statut ${apiEleve.status}`);
 
-  const apiSansMfa = await get(`${base}/v1/admin/epreuves`, 'ADMIN_SANS_MFA');
-  test('une API admin sans second facteur est refusée',
+  const apiSansMfa = await get(`${base}/v1/admin/epreuves`, 'ADMIN_SANS_FACTOR');
+  test('une API admin sans code email validé est refusée',
     apiSansMfa.status === 403 && apiSansMfa.body && apiSansMfa.body.code === 'MFA_REQUIS',
     `statut ${apiSansMfa.status} ${JSON.stringify(apiSansMfa.body || {}).slice(0, 120)}`);
 
   const apiAdmin = await get(`${base}/v1/admin/epreuves`, 'ADMIN');
-  test('une API admin est accessible à un admin doublement authentifié', apiAdmin.status === 200,
+  test('une API admin est accessible à un admin vérifié par code email', apiAdmin.status === 200,
     `statut ${apiAdmin.status}`);
   test('une réponse admin n\'est pas mise en cache',
     String(apiAdmin.headers.get('cache-control') || '').includes('no-store'),
     String(apiAdmin.headers.get('cache-control')));
 
   // ── L'état de la double authentification ────────────────────────────
-  const moiSansMfa = await get(`${base}/v1/auth/me`, 'ADMIN_SANS_MFA');
-  test('/auth/me signale la double authentification manquante',
+  const moiSansMfa = await get(`${base}/v1/auth/me`, 'ADMIN_SANS_FACTOR');
+  test('/auth/me signale le code email manquant',
     moiSansMfa.status === 200 && moiSansMfa.body.mfa && moiSansMfa.body.mfa.requis === true
-    && moiSansMfa.body.mfa.valide === false,
+    && moiSansMfa.body.mfa.valide === false && moiSansMfa.body.mfa.raison === 'code_email_requis',
     JSON.stringify(moiSansMfa.body && moiSansMfa.body.mfa || {}));
 
   const moiAvecMfa = await get(`${base}/v1/auth/me`, 'ADMIN');
-  test('/auth/me confirme la double authentification',
+  test('/auth/me confirme le code email validé',
     moiAvecMfa.status === 200 && moiAvecMfa.body.mfa && moiAvecMfa.body.mfa.valide === true,
     JSON.stringify(moiAvecMfa.body && moiAvecMfa.body.mfa || {}));
 
@@ -500,22 +547,19 @@ async function demarrer(port, supabasePort, envExtra) {
   test('la page admin est introuvable pour un intrus', panelIntrus.status === 404,
     `statut ${panelIntrus.status}`);
 
-  // ── Admin sans second facteur enregistré ─────────────────────────────
+  // ── Second admin officiel, code email pas encore validé ────────────
   const sansFacteur = await get(`${base}/v1/admin/epreuves`, 'ADMIN_SANS_FACTOR');
-  test('un admin sans TOTP enregistré peut entrer (sinon personne ne pourrait administrer)',
-    sansFacteur.status === 200, `statut ${sansFacteur.status}`);
+  test('un admin sans code email validé est refusé',
+    sansFacteur.status === 403 && sansFacteur.body && sansFacteur.body.code === 'MFA_REQUIS',
+    `statut ${sansFacteur.status}`);
   const moiSansFacteur = await get(`${base}/v1/auth/me`, 'ADMIN_SANS_FACTOR');
-  test('l\'absence de TOTP est signalée au client (nonConfigure)',
+  test('/auth/me indique le code email requis pour le second admin',
     moiSansFacteur.status === 200 && moiSansFacteur.body.mfa
-    && moiSansFacteur.body.mfa.nonConfigure === true && moiSansFacteur.body.mfa.exige === false,
+    && moiSansFacteur.body.mfa.requis === true && moiSansFacteur.body.mfa.valide === false,
     JSON.stringify(moiSansFacteur.body && moiSansFacteur.body.mfa || {}));
   const panelSansFacteur = await get(`${base}/admin-panel`, 'ADMIN_SANS_FACTOR');
-  test('la page admin est servie à un admin sans TOTP (avec alerte)',
-    panelSansFacteur.status === 200, `statut ${panelSansFacteur.status}`);
-
-  const secondAdmin = await get(`${base}/v1/admin/epreuves`, 'ADMIN_SANS_FACTOR');
-  test('le second administrateur de la liste est accepté',
-    secondAdmin.status === 200, `statut ${secondAdmin.status}`);
+  test('la page admin est refusée au second admin sans code validé',
+    panelSansFacteur.status === 403, `statut ${panelSansFacteur.status}`);
 
   // ── Audit des comptes administrateurs ────────────────────────────────
   const auditAnonyme = await get(`${base}/v1/admin/admins`);
@@ -529,12 +573,12 @@ async function demarrer(port, supabasePort, envExtra) {
   test('l\'audit liste tous les comptes qui portent le rôle admin',
     audit.status === 200 && adminsAudit.length === 4,
     `statut ${audit.status}, ${adminsAudit.length} compte(s)`);
-  const intrusAudit = adminsAudit.find(a => a.id === UTILISATEURS.INTRUS.id);
+  const intrusAudit = adminsAudit.find(a => a.id === UTILISATEURS.PIRATE2.id);
   test('un compte admin non autorisé est signalé comme intrus',
     Boolean(intrusAudit) && intrusAudit.autorise === false && audit.body.intrus === 1,
     JSON.stringify(intrusAudit || {}).slice(0, 200));
   test('l\'audit se base sur l\'adresse vérifiée par Auth, pas sur celle du profil',
-    Boolean(intrusAudit) && intrusAudit.emailAuth === 'pirate@test.bj'
+    Boolean(intrusAudit) && intrusAudit.emailAuth === 'pirate2@test.bj'
     && intrusAudit.emailProfil === 'melofils2024@gmail.com',
     JSON.stringify(intrusAudit || {}).slice(0, 200));
   const officielAudit = adminsAudit.find(a => a.id === UTILISATEURS.OFFICIEL.id);
@@ -544,42 +588,30 @@ async function demarrer(port, supabasePort, envExtra) {
   const retrograderOfficiel = await post(`${base}/v1/admin/admins/retrograder`, 'ADMIN', { id: UTILISATEURS.OFFICIEL.id });
   test('un administrateur officiel ne peut pas être rétrogradé (garde-fou)',
     retrograderOfficiel.status === 403, `statut ${retrograderOfficiel.status}`);
-  const retrograderIntrus = await post(`${base}/v1/admin/admins/retrograder`, 'ADMIN', { id: UTILISATEURS.INTRUS.id });
+  const retrograderIntrus = await post(`${base}/v1/admin/admins/retrograder`, 'ADMIN', { id: UTILISATEURS.PIRATE2.id });
   test('un compte admin non autorisé peut être rétrogradé',
     retrograderIntrus.status === 200 && retrograderIntrus.body.success === true,
     `statut ${retrograderIntrus.status} ${JSON.stringify(retrograderIntrus.body || {}).slice(0, 160)}`);
   const auditApres = await get(`${base}/v1/admin/admins`, 'ADMIN');
   const intrusApres = auditApres.status === 200 && Array.isArray(auditApres.body.admins)
-    ? auditApres.body.admins.find(a => a.id === UTILISATEURS.INTRUS.id)
+    ? auditApres.body.admins.find(a => a.id === UTILISATEURS.PIRATE2.id)
     : null;
   test('après rétrogradation, le compte n\'a plus le rôle admin',
     !intrusApres, `toujours présent : ${JSON.stringify(intrusApres || {}).slice(0, 120)}`);
-  const retrograderEleve = await post(`${base}/v1/admin/admins/retrograder`, 'ELEVE', { id: UTILISATEURS.INTRUS.id });
+  const retrograderEleve = await post(`${base}/v1/admin/admins/retrograder`, 'ELEVE', { id: UTILISATEURS.PIRATE2.id });
   test('un élève ne peut pas rétrograder un compte',
     retrograderEleve.status === 403, `statut ${retrograderEleve.status}`);
 
   // ── Le journal des actions ──────────────────────────────────────────
   const avantJournal = TABLES.admin_journal.length;
-  const refus = await post(`${base}/v1/admin/epreuves`, 'ADMIN_SANS_MFA', {
+  const refus = await post(`${base}/v1/admin/epreuves`, 'ADMIN_SANS_FACTOR', {
     pays: 'BJ', niveau: 'bac', classe: 'Tle', serie: 'C', annee: 2026,
     matiere: 'Mathématiques', type: 'sujet', titre: 'Test refus', source_nom: 'Source', licence: 'CC BY'
   });
-  test('une publication sans second facteur est refusée', refus.status === 403,
+  test('une publication sans code email validé est refusée', refus.status === 403,
     `statut ${refus.status}`);
   test('une publication refusée n\'est pas journalisée',
     TABLES.admin_journal.length === avantJournal);
-
-  const publication = await post(`${base}/v1/admin/epreuves`, 'ADMIN', {
-    pays: 'BJ', niveau: 'bac', classe: 'Tle', serie: 'C', annee: 2026,
-    matiere: 'Mathématiques', type: 'sujet', titre: 'Test journal',
-    fichier_url: 'sujet-test.pdf', source_nom: 'ONEB', licence: 'domaine public',
-    is_free: true, price: 0, published: true
-  });
-  test('une publication par un admin est acceptée', publication.status === 200,
-    `statut ${publication.status} ${JSON.stringify(publication.body || {}).slice(0, 160)}`);
-  test('l\'action est journalisée',
-    TABLES.admin_journal.some(l => l.action === 'epreuve_creee'),
-    JSON.stringify(TABLES.admin_journal.slice(-2)));
 
   // ── Limitation de débit sur l'espace admin ──────────────────────────
   let bloque = false;
@@ -593,16 +625,38 @@ async function demarrer(port, supabasePort, envExtra) {
 
   app.enfant.kill();
 
-  // ── Mode dégradé (ADMIN_MFA_REQUIS=off) ─────────────────────────────
-  const portApp2 = await portLibre();
-  const app2 = await demarrer(portApp2, portSupabase, { ADMIN_MFA_REQUIS: 'off' });
-  const degrade = await get(`${app2.base}/v1/admin/epreuves`, 'ADMIN_SANS_MFA');
-  test('le mode dégradé (MFA désactivée) laisse passer un admin sans second facteur',
-    degrade.status === 200, `statut ${degrade.status}`);
-  const degradeEleve = await get(`${app2.base}/v1/admin/epreuves`, 'ELEVE');
-  test('le mode dégradé refuse toujours un élève', degradeEleve.status === 403,
-    `statut ${degradeEleve.status}`);
-  app2.enfant.kill();
+  // ── Second admin + publication (serveur neuf : compteur de débit remis à zéro) ──
+  const portAppPub = await portLibre();
+  const appPub = await demarrer(portAppPub, portSupabase, {});
+  const basePub = appPub.base;
+  const verifAdminPub = await verifierCodeEmail(basePub, 'ADMIN', UTILISATEURS.ADMIN.email, () => appPub.sortie(), false);
+  test('le code email du premier admin est validé sur le serveur de publication',
+    Boolean(verifAdminPub.verif) && verifAdminPub.verif.status === 200,
+    verifAdminPub.verif ? `statut ${verifAdminPub.verif.status}` : 'aucun code');
+  const verifSecond = await verifierCodeEmail(basePub, 'ADMIN_SANS_FACTOR', UTILISATEURS.ADMIN_SANS_FACTOR.email, () => appPub.sortie(), false);
+  test('le second administrateur reçoit son code email', verifSecond.envoi.status === 200,
+    `statut ${verifSecond.envoi.status}`);
+  test('le second administrateur valide son code', Boolean(verifSecond.verif) && verifSecond.verif.status === 200,
+    verifSecond.verif ? `statut ${verifSecond.verif.status}` : 'aucun code');
+  const secondAdmin = await get(`${basePub}/v1/admin/epreuves`, 'ADMIN_SANS_FACTOR');
+  test('le second administrateur de la liste est accepté après code',
+    secondAdmin.status === 200, `statut ${secondAdmin.status}`);
+  const panelSecond = await get(`${basePub}/admin-panel`, 'ADMIN_SANS_FACTOR');
+  test('la page admin est servie au second administrateur vérifié',
+    panelSecond.status === 200, `statut ${panelSecond.status}`);
+
+  const publication = await post(`${basePub}/v1/admin/epreuves`, 'ADMIN', {
+    pays: 'BJ', niveau: 'bac', classe: 'Tle', serie: 'C', annee: 2026,
+    matiere: 'Mathématiques', type: 'sujet', titre: 'Test journal',
+    fichier_url: 'sujet-test.pdf', source_nom: 'ONEB', licence: 'domaine public',
+    is_free: true, price: 0, published: true
+  });
+  test('une publication par un admin est acceptée', publication.status === 200,
+    `statut ${publication.status} ${JSON.stringify(publication.body || {}).slice(0, 160)}`);
+  test('l\'action est journalisée',
+    TABLES.admin_journal.some(l => l.action === 'epreuve_creee'),
+    JSON.stringify(TABLES.admin_journal.slice(-2)));
+  appPub.enfant.kill();
 
   // ── Liste ADMIN_EMAILS vide : fail-closed ───────────────────────────
   const portApp4 = await portLibre();
@@ -611,8 +665,8 @@ async function demarrer(port, supabasePort, envExtra) {
   test('une liste ADMIN_EMAILS vide ferme le back-office à tout le monde',
     listeVide.status === 403, `statut ${listeVide.status}`);
   const panelListeVide = await get(`${app4.base}/admin-panel`, 'ADMIN');
-  test('une liste ADMIN_EMAILS vide rend la page admin introuvable',
-    panelListeVide.status === 404, `statut ${panelListeVide.status}`);
+  test('une liste ADMIN_EMAILS vide laisse la page admin fermée',
+    panelListeVide.status === 403, `statut ${panelListeVide.status}`);
   app4.enfant.kill();
 
   // ── Enregistrement d'une question par l'administration ──────────────
@@ -639,11 +693,16 @@ async function demarrer(port, supabasePort, envExtra) {
     `statut ${qEleve.status}`);
 
   const qSansMfa = await post(`${base3}/v1/admin/exercices`, 'ADMIN_SANS_MFA', questionComplete);
-  test('un admin sans second facteur ne peut pas enregistrer de question',
+  test('un admin sans code email validé ne peut pas enregistrer de question',
     qSansMfa.status === 403, `statut ${qSansMfa.status}`);
 
+  const verifAdmin3 = await verifierCodeEmail(base3, 'ADMIN', UTILISATEURS.ADMIN.email, () => app3.sortie(), false);
+  test('le code email admin est validé sur le serveur des questions',
+    Boolean(verifAdmin3.verif) && verifAdmin3.verif.status === 200,
+    verifAdmin3.verif ? `statut ${verifAdmin3.verif.status}` : 'aucun code');
+
   const qOk = await post(`${base3}/v1/admin/exercices`, 'ADMIN', questionComplete);
-  test('un admin doublement authentifié enregistre la question', qOk.status === 200,
+  test('un admin vérifié par code email enregistre la question', qOk.status === 200,
     `statut ${qOk.status} ${JSON.stringify(qOk.body || {}).slice(0, 160)}`);
   test('la question est enregistrée dans le chapitre',
     Array.isArray(TABLES.chapters[0].exercices) && TABLES.chapters[0].exercices.length === 1,

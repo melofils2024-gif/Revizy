@@ -257,7 +257,7 @@ le back-office.
 |---|---|---|
 | **1. Rôle non falsifiable** | base (`profiles.role`) | Un élève ne peut pas se nommer admin |
 | **2. Liste stricte d'administrateurs** | serveur (`ADMIN_EMAILS`) | Même avec le rôle en base, seule l'adresse vérifiée par Supabase Auth passe |
-| **3. Double authentification (TOTP)** | serveur (`exigerAdmin`) | Un mot de passe volé ne suffit plus |
+| **3. Vérification par code email** | serveur (`exigerAdmin`) | Un mot de passe volé ne suffit plus |
 | **4. Page admin non publique** | serveur (`/admin-panel`) | Le balisage du back-office n'est pas servi aux visiteurs |
 | **5. Journal + limitation de débit** | serveur | Chaque action est tracée, les rafales sont bloquées |
 
@@ -303,40 +303,32 @@ ADMIN_EMAILS=melofils2024@gmail.com,m.second-admin@exemple.com
 - Après connexion, `GET /v1/auth/me` renvoie l'adresse retenue : vérifie qu'elle
   correspond bien à la liste (c'est elle qui est comparée, pas une autre).
 
-### 3. La double authentification (mot de passe + code TOTP)
+### 3. La vérification par code email (mot de passe + code à 6 chiffres)
 
-Le serveur refuse tout l'espace admin à une session qui n'est pas de niveau
-`aal2` (mot de passe + second facteur validé). Le contrôle est **côté serveur** :
-modifier le navigateur ne change rien.
+Le serveur refuse tout l'espace admin tant que l'administrateur n'a pas validé
+un code à 6 chiffres envoyé à son adresse Gmail officielle. Le contrôle est
+**côté serveur** : modifier le navigateur ne change rien.
 
-**À activer une fois pour que ce soit possible :**
+**Fonctionnement :**
 
-1. Supabase → **Authentication → Sign In / Providers → Multi-Factor Authentication**
-   → activer **TOTP**.
-2. Au premier accès admin, le site propose l'activation : scan du QR code avec
-   une application d'authentification (Google Authenticator, Authy, 1Password),
-   puis saisie du code à 6 chiffres. La session passe en `aal2`.
-3. Chaque connexion admin suivante demande le code.
-
-Variable d'environnement (Render) :
+1. Après connexion, l'admin voit l'écran « Vérification par email ». Un code
+   à 6 chiffres est envoyé à son adresse (celle de son compte Supabase Auth).
+2. Le code est valable **15 minutes** et **à usage unique**. Un renvoi est
+   possible après 30 secondes. Un code validé ouvre l'accès admin 15 minutes.
+3. Sans code validé, toutes les API admin et la page `/admin-panel` renvoient
+   **403 `MFA_REQUIS`**.
+4. Le code part par Resend. Variables Render nécessaires :
 
 ```
-ADMIN_MFA_REQUIS=on      # valeur par défaut : fail-closed
-ADMIN_MFA_REQUIS=off     # dérogation de dépannage uniquement
+ADMIN_APPROVAL_EMAIL_PROVIDER=resend   # déjà fixé dans render.yaml
+RESEND_API_KEY=re_...                  # clé API Resend (secret)
+MAIL_FROM=Revisy <no-reply@revisy.app> # domaine vérifié dans Resend obligatoire
 ```
 
-Comportement exact :
-
-| Situation | Accès admin |
-|---|---|
-| `on` + session `aal2` | autorisé |
-| `on` + session `aal1` **et** un TOTP enregistré | **refusé** (403 `MFA_REQUIS`) |
-| `on` + session `aal1` **et aucun** TOTP enregistré | autorisé, mais **bandeau d'alerte** dans le back-office + événement journalisé |
-| `off` | autorisé dès le mot de passe (dérogation) |
-
-Le cas « aucun TOTP enregistré » ne peut pas être bloqué : ce serait impossible
-d'entrer pour la première fois. Il est donc **visible** (bandeau) et **tracé**
-(`admin_journal`, action `admin_acces_sans_mfa`).
+Les routes concernées : `POST /v1/auth/admin-verification/send` (5 requêtes
+par minute) et `POST /v1/auth/admin-verification/verify` (10 par minute).
+Si l'e-mail ne part pas (clé absente ou domaine non vérifié), l'envoi renvoie
+**503 `ENVOI_EMAIL_IMPOSSIBLE`** et l'accès admin reste fermé (fail-closed).
 
 ### 4. La page admin n'est pas livrée aux visiteurs
 
@@ -382,8 +374,9 @@ page comme sur les API.
    - affiche le contrôle final (qui est admin maintenant ?).
 2. **Change le mot de passe** de ton compte (Supabase → Authentication → Users).
    Un mot de passe compromis ne peut pas être « révoqué » autrement.
-3. **Active le TOTP** (Supabase → Authentication → Sign In / Providers → MFA).
-4. **Render** : vérifie `ADMIN_EMAILS`, `ADMIN_MFA_REQUIS=on`,
+3. **Vérifie l'envoi des codes email** : domaine vérifié dans Resend,
+   `RESEND_API_KEY` et `MAIL_FROM` définis dans Render (voir § 3).
+4. **Render** : vérifie `ADMIN_EMAILS`, `ADMIN_APPROVAL_EMAIL_PROVIDER=resend`,
    `SUPABASE_SERVICE_KEY`, `FEDAPAY_WEBHOOK_SECRET`, puis **redéploie** (une
    variable ajoutée ne prend effet qu'au redémarrage du service).
 5. **Consulte `admin_journal`** : qui a fait quoi, et depuis quand.

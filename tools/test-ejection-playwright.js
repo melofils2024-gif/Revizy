@@ -110,7 +110,6 @@ function fauxSupabase() {
       else json(401, { message: 'invalid token' });
       return;
     }
-    if (url.pathname === '/auth/v1/factors') { json(200, { factors: [], nextPage: null }); return; }
 
     const m = url.pathname.match(/^\/rest\/v1\/([a-z_]+)/);
     if (!m) { json(404, { message: 'not found' }); return; }
@@ -204,21 +203,43 @@ function stubSupabase() {
       SUPABASE_SERVICE_KEY: 'jeton-service-de-test',
       ADMIN_EMAILS: 'melofils2024@gmail.com,dareitmahougnon@gmail.com',
       ADMIN_LOGIN_APPROVAL_REQUIRED: 'off',
-      ADMIN_MFA_REQUIS: 'off',
+      // Vérification admin par code email : le mode console écrit le code dans les logs.
+      ADMIN_APPROVAL_EMAIL_PROVIDER: 'console',
       FEDAPAY_API_URL: `http://127.0.0.1:${supabasePort}/v1`,
       FEDAPAY_SECRET_KEY: 'secret-de-test',
       GEMINI_API_KEY: ''
     }),
     stdio: ['ignore', 'pipe', 'pipe']
   });
-  serveur.stdout.on('data', d => process.env.TEST_VERBOSE && process.stdout.write(`[serveur] ${d}`));
-  serveur.stderr.on('data', d => process.env.TEST_VERBOSE && process.stderr.write(`[serveur] ${d}`));
+  let sortieServeur = '';
+  serveur.stdout.on('data', d => { sortieServeur += d.toString(); if (process.env.TEST_VERBOSE) process.stdout.write(`[serveur] ${d}`); });
+  serveur.stderr.on('data', d => { sortieServeur += d.toString(); if (process.env.TEST_VERBOSE) process.stderr.write(`[serveur] ${d}`); });
 
   let navigateurAutomatise;
   let navigateurNormal;
   try {
     await attendreHealth();
     console.log('Serveur local prêt sur', BASE);
+
+    // Valider le code email admin pour que la page entre dans le back-office.
+    const baseLocale = `http://localhost:${PORT}`;
+    const envoi = await fetch(`${baseLocale}/v1/auth/admin-verification/send`, {
+      method: 'POST', headers: { Authorization: `Bearer ${TOKEN}`, 'Content-Type': 'application/json' }, body: '{}'
+    });
+    console.log('Envoi du code email admin :', envoi.status);
+    let codeEmail = null;
+    for (let i = 0; i < 60 && !codeEmail; i++) {
+      const m = String(sortieServeur).match(/Code: (\d{6})/g);
+      if (m) codeEmail = m[m.length - 1].match(/(\d{6})/)[1];
+      else await new Promise(r => setTimeout(r, 50));
+    }
+    if (codeEmail) {
+      const verif = await fetch(`${baseLocale}/v1/auth/admin-verification/verify`, {
+        method: 'POST', headers: { Authorization: `Bearer ${TOKEN}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code: codeEmail })
+      });
+      console.log('Validation du code email admin :', verif.status);
+    }
 
     // ── 1. Navigateur piloté par Playwright = automate ────────────────
     navigateurAutomatise = await chromium.launch({ executablePath: CHROME, headless: true });

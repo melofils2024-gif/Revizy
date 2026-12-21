@@ -784,7 +784,7 @@
     await chargerVue(viewFromPath());
   }
 
-  // ── Vérification par code email (remplacement TOTP/MFA) ──
+  // ── Vérification par code email ──
 
   async function handleAdminMfa(me) {
     const email = (me && me.email) || 'votre adresse administrateur';

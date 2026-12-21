@@ -4903,12 +4903,12 @@ async function verifierAdminServeur() {
     });
     const data = await reponse.json();
     const ok = reponse.ok && data.success === true && data.isAdmin === true;
-    // État de la double authentification (mot de passe + code TOTP).
+    // État de la vérification admin par code email.
     state.adminMfa = (data && data.mfa) ? data.mfa : null;
-    // Signaler clairement l'absence de double authentification (TOTP non configuré).
+    // Signaler clairement que le code email doit être validé.
     const adminMfaAlerte = document.getElementById('adminMfaAlerte');
     if (adminMfaAlerte) {
-      adminMfaAlerte.style.display = (state.adminMfa && (state.adminMfa.nonConfigure || (state.adminMfa.requis && !state.adminMfa.valide))) ? 'block' : 'none';
+      adminMfaAlerte.style.display = (state.adminMfa && state.adminMfa.requis && !state.adminMfa.valide) ? 'block' : 'none';
     }
     adminVerifie = { userId: state.user.id, at: Date.now(), ok };
     if (!ok) {
@@ -4955,7 +4955,6 @@ async function chargerPanneauAdmin() {
 
 // ── Vérification par code email (administration) ─────────────────────
 // Un code à 6 chiffres est envoyé à l'adresse de l'administrateur.
-// Ce code remplace l'ancienne double authentification TOTP.
 
 /** Envoie un code à 6 chiffres à l'adresse administrateur. */
 async function envoyerCodeVerificationAdmin() {
