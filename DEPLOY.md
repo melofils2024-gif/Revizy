@@ -293,13 +293,13 @@ ADMIN_EMAILS=melofils2024@gmail.com,m.second-admin@exemple.com
 ```
 
 - Liste vide (`ADMIN_EMAILS=`) = **aucun** administrateur autorisé (fail-closed) :
-  le back-office reste fermé à tout le monde.
-- Variable absente = la liste par défaut du dépôt s'applique (le propriétaire
-  n'est jamais verrouillé dehors).
-- Les **deux administrateurs officiels** (`melofils2024@gmail.com`,
-  `dareitmahougnon@gmail.com`) sont autorisés **même si** `ADMIN_EMAILS` est
-  absent ou périmé sur Render : un administrateur légitime n'est jamais
-  verrouillé dehors, quelle que soit la configuration du serveur.
+  le back-office reste fermé à tout le monde, **même aux deux comptes
+  officiels**.
+- Variable absente = la liste par défaut du dépôt s'applique : les **deux
+  administrateurs officiels** (`melofils2024@gmail.com`,
+  `dareitmahougnon@gmail.com`).
+- Toute autre valeur remplace la liste : seules les adresses qu'elle contient
+  sont administratrices (2 maximum).
 - Après connexion, `GET /v1/auth/me` renvoie l'adresse retenue : vérifie qu'elle
   correspond bien à la liste (c'est elle qui est comparée, pas une autre).
 

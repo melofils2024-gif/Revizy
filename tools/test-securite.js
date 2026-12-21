@@ -93,10 +93,11 @@ test('la décision admin ne lit jamais l\'e-mail de la colonne profil',
   'la colonne profiles.email est modifiable par l\'élève');
 test('l\'adresse de contrôle vient de Supabase Auth',
   serverJs.includes('user.email || claims.email'));
-test('l\'accès admin est limité aux deux adresses officielles',
-  /function emailAdminAutorise[\s\S]{0,400}ADMIN_EMAILS_OFFICIELS\.includes\(e\)/.test(serverJs));
-test('les deux administrateurs officiels sont toujours autorisés',
-  serverJs.includes('ADMIN_EMAILS_OFFICIELS')
+test('l\'accès admin suit la liste ADMIN_EMAILS (vide = fermé)',
+  /function emailAdminAutorise[\s\S]{0,500}ADMIN_EMAILS\.includes\(e\)/.test(serverJs)
+  && !/function emailAdminAutorise[\s\S]{0,500}ADMIN_EMAILS_OFFICIELS/.test(serverJs));
+test('la liste par défaut reprend les deux administrateurs officiels',
+  /ADMIN_EMAILS_OFFICIELS\.join\(','\)/.test(serverJs)
   && serverJs.includes('melofils2024@gmail.com')
   && serverJs.includes('dareitmahougnon@gmail.com'));
 test('l\'audit des comptes administrateurs existe',
@@ -115,7 +116,7 @@ test('le serveur n\'interroge plus les facteurs TOTP (vérification par code ema
 test('le client signale la vérification email requise',
   appJs.includes('adminMfaAlerte') && appJs.includes('admin-verification'));
 test('la liste d\'administrateurs par défaut contient les deux comptes',
-  serverJs.includes('melofils2024@gmail.com,dareitmahougnon@gmail.com')
+  /ADMIN_EMAILS_OFFICIELS\s*=\s*\['melofils2024@gmail\.com',\s*'dareitmahougnon@gmail\.com'\]/.test(serverJs)
   && /slice\(0, 2\)/.test(serverJs));
 
 // ── Formulaire de questions : champ « Chapitre » et minimum 4 options ──
@@ -663,11 +664,29 @@ async function demarrer(port, supabasePort, envExtra) {
   const app4 = await demarrer(portApp4, portSupabase, { ADMIN_EMAILS: '' });
   const listeVide = await get(`${app4.base}/v1/admin/epreuves`, 'ADMIN');
   test('une liste ADMIN_EMAILS vide ferme le back-office à tout le monde',
-    listeVide.status === 403, `statut ${listeVide.status}`);
+    listeVide.status === 403 && listeVide.body && listeVide.body.code === 'NON_ADMIN',
+    `statut ${listeVide.status} ${JSON.stringify(listeVide.body || {}).slice(0, 120)}`);
+  const moiListeVide = await get(`${app4.base}/v1/auth/me`, 'ADMIN');
+  test('une liste ADMIN_EMAILS vide retire le rôle admin au compte officiel',
+    moiListeVide.status === 200 && moiListeVide.body.isAdmin === false,
+    JSON.stringify(moiListeVide.body || {}).slice(0, 160));
   const panelListeVide = await get(`${app4.base}/admin-panel`, 'ADMIN');
   test('une liste ADMIN_EMAILS vide laisse la page admin fermée',
-    panelListeVide.status === 403, `statut ${panelListeVide.status}`);
+    panelListeVide.status === 404, `statut ${panelListeVide.status}`);
   app4.enfant.kill();
+
+  // ── Liste ADMIN_EMAILS restreinte : seule l'adresse listée est admin ──
+  const portApp5 = await portLibre();
+  const app5 = await demarrer(portApp5, portSupabase, { ADMIN_EMAILS: 'melofils2024@gmail.com' });
+  const adminListe = await get(`${app5.base}/v1/admin/epreuves`, 'ADMIN');
+  test('une liste ADMIN_EMAILS restreinte garde l\'admin listé (code email exigé)',
+    adminListe.status === 403 && adminListe.body && adminListe.body.code === 'MFA_REQUIS',
+    `statut ${adminListe.status} ${JSON.stringify(adminListe.body || {}).slice(0, 120)}`);
+  const secondHorsListe = await get(`${app5.base}/v1/admin/epreuves`, 'ADMIN_SANS_FACTOR');
+  test('une liste ADMIN_EMAILS restreinte refuse l\'autre admin officiel',
+    secondHorsListe.status === 403 && secondHorsListe.body && secondHorsListe.body.code === 'NON_ADMIN',
+    `statut ${secondHorsListe.status} ${JSON.stringify(secondHorsListe.body || {}).slice(0, 120)}`);
+  app5.enfant.kill();
 
   // ── Enregistrement d'une question par l'administration ──────────────
   const portApp3 = await portLibre();

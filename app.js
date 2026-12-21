@@ -4294,7 +4294,6 @@ document.addEventListener('DOMContentLoaded', async () => {
 function renderHomeStats() {
   const usersEl = document.getElementById('statTotalUsers');
   const chaptersEl = document.getElementById('statUnlockedChapters');
-  const rateEl = document.getElementById('statSuccessRate');
   const heroRateEl = document.getElementById('statHeroRate');
   const fichesEl = document.getElementById('statFiches');
   const qcmEl = document.getElementById('statQcm');
@@ -4307,7 +4306,6 @@ function renderHomeStats() {
 
   if (usersEl) usersEl.textContent = total;
   if (chaptersEl) chaptersEl.textContent = chapters;
-  if (rateEl) rateEl.textContent = rate;
   if (heroRateEl) heroRateEl.textContent = rate;
   if (fichesEl) fichesEl.textContent = chapters;
   // Aucun compteur réel de QCM corrigés : on masque la pastille plutôt

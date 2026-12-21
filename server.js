@@ -139,11 +139,20 @@ const RATE_LIMIT_WINDOW_MS = 60 * 1000; // 1 minute
 const RATE_LIMIT_MAX_REQUESTS = 60; // 60 requêtes par minute par IP
 
 function getClientIp(req) {
-  const cfIp = req.headers && req.headers['cf-connecting-ip'];
-  if (cfIp && typeof cfIp === 'string') return cfIp.trim();
+  if (!req) return 'unknown';
+  // req.ip est calculé par Express avec la confiance accordée au proxy
+  // (app.set('trust proxy', 1)) : c'est la seule valeur non falsifiable.
+  // Ne jamais lire cf-connecting-ip ni le premier X-Forwarded-For : ces
+  // en-têtes viennent du client et permettraient de contourner toutes les
+  // limites de débit (admin, IA, paiements) en changeant de valeur.
+  if (typeof req.ip === 'string' && req.ip.trim()) {
+    return req.ip.trim().replace(/^::ffff:/, '');
+  }
   const forwarded = req.headers && req.headers['x-forwarded-for'];
-  if (forwarded && typeof forwarded === 'string') {
-    return forwarded.split(',')[0].trim();
+  if (typeof forwarded === 'string' && forwarded.trim()) {
+    // Le dernier maillon est celui ajouté par le proxy le plus proche.
+    const parts = forwarded.split(',').map(s => s.trim()).filter(Boolean);
+    if (parts.length) return parts[parts.length - 1].replace(/^::ffff:/, '');
   }
   return (req.socket && req.socket.remoteAddress) || 'unknown';
 }
@@ -558,7 +567,8 @@ const illustrationEntitlementCache = new Map();
 // Le code (et la session vérifiée) est valable 15 minutes, en mémoire.
 const VERIFICATION_TTL_MS = 15 * 60 * 1000; // 15 minutes
 const VERIFICATION_RENVOI_MIN_MS = 30 * 1000; // 30 s entre deux envois
-const verificationCodes = new Map(); // email -> { code, sentAt, expiresAt, verified, verifiedAt }
+const VERIFICATION_MAX_TENTATIVES = 5; // codes faux avant annulation du code
+const verificationCodes = new Map(); // email -> { code, sentAt, expiresAt, verified, verifiedAt, tentatives }
 
 function nettoyerCodesVerification() {
   const maintenant = Date.now();
@@ -594,13 +604,15 @@ async function envoyerCodeVerification(email) {
       attenteSecondes: Math.ceil((VERIFICATION_RENVOI_MIN_MS - (maintenant - existant.sentAt)) / 1000)
     };
   }
-  const code = String(Math.floor(100000 + Math.random() * 900000));
+  // Générateur cryptographique : Math.random() est prédictible.
+  const code = String(crypto.randomInt(100000, 1000000));
   verificationCodes.set(cle, {
     code,
     sentAt: maintenant,
     expiresAt: maintenant + VERIFICATION_TTL_MS,
     verified: false,
-    verifiedAt: 0
+    verifiedAt: 0,
+    tentatives: 0
   });
   const envoi = await sendVerificationCodeEmail({ to: cle, code })
     .catch((e) => ({ ok: false, error: (e && e.message) || 'erreur_envoi' }));
@@ -625,7 +637,18 @@ function verifierCodeCode(email, codeSaisi) {
   }
   const saisi = String(codeSaisi || '').trim();
   if (!/^\d{6}$/.test(saisi)) return { ok: false, raison: 'code_invalide' };
-  if (codeInfo.code !== saisi) return { ok: false, raison: 'code_invalide' };
+  // Comparaison en temps constant (empreintes de taille fixe).
+  const empreinte = (v) => crypto.createHash('sha256').update(String(v)).digest();
+  if (!crypto.timingSafeEqual(empreinte(codeInfo.code), empreinte(saisi))) {
+    const tentatives = Number(codeInfo.tentatives || 0) + 1;
+    if (tentatives >= VERIFICATION_MAX_TENTATIVES) {
+      // Trop de codes faux : le code est annulé, il faut en demander un autre.
+      verificationCodes.delete(cle);
+      return { ok: false, raison: 'trop_de_tentatives' };
+    }
+    codeInfo.tentatives = tentatives;
+    return { ok: false, raison: 'code_invalide' };
+  }
   verificationCodes.set(cle, {
     verified: true,
     verifiedAt: Date.now(),
@@ -2033,16 +2056,21 @@ function claimsToken(token) {
 // l'administrateur. Le code est valable 15 minutes. Sans code validé,
 // aucun accès admin.
 
-// Liste stricte des administrateurs autorisés (2 maximum).
-// La comparaison porte sur l'adresse vérifiée par Supabase Auth
-// (GET /auth/v1/user), JAMAIS sur la colonne « profiles.email » : cette
-// colonne est modifiable par l'élève lui-même et ne peut donc pas servir
-// de preuve d'identité.
+// Les deux administrateurs officiels du projet. Cette liste sert de valeur
+// par défaut quand ADMIN_EMAILS n'est pas définie dans l'environnement.
+const ADMIN_EMAILS_OFFICIELS = ['melofils2024@gmail.com', 'dareitmahougnon@gmail.com'];
+
+// Liste stricte des administrateurs autorisés (2 maximum). C'est elle qui
+// fait foi pour l'autorisation. La comparaison porte sur l'adresse vérifiée
+// par Supabase Auth (GET /auth/v1/user), JAMAIS sur la colonne
+// « profiles.email » : cette colonne est modifiable par l'élève lui-même et
+// ne peut donc pas servir de preuve d'identité.
 //
 // ADMIN_EMAILS="" (liste vide) = aucun administrateur autorisé : c'est le
 // comportement fail-closed, le back-office reste fermé à tout le monde.
+// Variable absente = la liste par défaut (les deux admins officiels).
 const ADMIN_EMAILS = (process.env.ADMIN_EMAILS === undefined
-  ? 'melofils2024@gmail.com,dareitmahougnon@gmail.com'
+  ? ADMIN_EMAILS_OFFICIELS.join(',')
   : process.env.ADMIN_EMAILS)
   .split(',')
   .map(s => s.trim().toLowerCase())
@@ -2053,18 +2081,13 @@ if (!ADMIN_EMAILS.length) {
   console.warn('[ADMIN] ADMIN_EMAILS est vide : aucun administrateur ne peut se connecter.');
 }
 
-// Les deux administrateurs du projet. Ils sont autorisés même si la variable
-// ADMIN_EMAILS est absente ou périmée sur Render : c'est la condition pour
-// qu'un administrateur légitime ne soit jamais verrouillé dehors.
-const ADMIN_EMAILS_OFFICIELS = ['melofils2024@gmail.com', 'dareitmahougnon@gmail.com'];
-
-/** L'adresse (vérifiée par Supabase Auth) fait-elle partie des 2 admins autorisés ? */
+/** L'adresse (vérifiée par Supabase Auth) fait-elle partie de la liste ADMIN_EMAILS ? */
 function emailAdminAutorise(email) {
   const e = String(email || '').trim().toLowerCase();
   if (!e) return false;
-  // Sécurité haute : seuls les 2 administrateurs officiels sont autorisés.
-  // Toute autre identité, même avec un rôle "admin" en base, est refusée.
-  return ADMIN_EMAILS_OFFICIELS.includes(e);
+  // Sécurité haute : seule la liste ADMIN_EMAILS autorise. Une liste vide
+  // refuse tout le monde, même les comptes officiels.
+  return ADMIN_EMAILS.includes(e);
 }
 
 function mfaExige() {
@@ -2125,11 +2148,12 @@ async function getEntitlements(req) {
       email: emailAuth,
       pays: paysAppelant,
       isAdmin: (() => {
-        const isOfficial = ADMIN_EMAILS_OFFICIELS.includes(emailAuth);
+        const autorise = emailAdminAutorise(emailAuth);
+        const officiel = ADMIN_EMAILS_OFFICIELS.includes(emailAuth);
         const hasAdminRole = Array.isArray(profile) && Boolean(profile[0]) && profile[0].role === 'admin';
-        // Seuls les 2 admins officiels sont autorisés. Tout autre compte,
-        // même marqué admin en base, est refusé (runtime deny).
-        if (hasAdminRole && !isOfficial) {
+        // Seuls les comptes de la liste ADMIN_EMAILS sont autorisés. Un rôle
+        // « admin » en base ne suffit pas (runtime deny).
+        if (hasAdminRole && !autorise) {
           try {
             securite.declencher('admin_non_autorise', 'critique',
               `Tentative/présence admin non autorisée refusée pour ${emailAuth || user.id}`,
@@ -2138,17 +2162,20 @@ async function getEntitlements(req) {
               { restWrite: payments.supabaseRestWrite, identifiant: String(user.id || ''), details: { email: emailAuth, userId: user.id } }
             );
           } catch (_) { /* ne jamais bloquer la requête */ }
-          console.warn('[SECURITE] Rôle admin refusé (hors allowlist 2 admins):', emailAuth, user.id);
+          console.warn('[SECURITE] Rôle admin refusé (hors liste ADMIN_EMAILS):', emailAuth, user.id);
           // Rétrogradation défensive côté serveur (service role) : un imposteur
-          // ne doit pas conserver role=admin en base.
-          payments.supabaseRestWrite(`/rest/v1/profiles?id=eq.${uid}`, 'PATCH', { role: 'client' })
-            .catch((e) => console.warn('[SECURITE] Rétrogradation imposteur échouée:', emailAuth, e && e.message));
+          // ne doit pas conserver role=admin en base. Les deux comptes
+          // officiels ne sont jamais rétrogradés (liste restreinte ou vide).
+          if (!officiel) {
+            payments.supabaseRestWrite(`/rest/v1/profiles?id=eq.${uid}`, 'PATCH', { role: 'client' })
+              .catch((e) => console.warn('[SECURITE] Rétrogradation imposteur échouée:', emailAuth, e && e.message));
+          }
         }
-        if (isOfficial && !hasAdminRole) {
-          // Auto-correction défensive pour les 2 admins officiels uniquement.
+        if (autorise && !hasAdminRole) {
+          // Auto-correction défensive pour les admins autorisés uniquement.
           payments.supabaseRestWrite(`/rest/v1/profiles?id=eq.${uid}`, 'PATCH', { role: 'admin' }).catch(() => {});
         }
-        return isOfficial;
+        return autorise;
       })(),
       aal,
       mfaOk: verificationEmailValide(emailAuth),
@@ -5184,12 +5211,35 @@ async function handleGetEpreuves(req, res) {
     // encore créée par la migration, ou campagne pas encore publiée), on sert
     // les épreuves types — des documents originaux versionnés dans le dépôt.
     // L'onglet Épreuves de l'élève n'est ainsi jamais vide.
+    // La base est-elle réellement vide (table absente ou campagne pas
+    // publiée) ? Un résultat vide après filtrage ne suffit pas : sinon un
+    // filtre qui ne sélectionne rien (série A alors que la base n'a que la
+    // série C) basculait sur tout le catalogue des épreuves types.
+    let baseVide = rows.length === 0;
+    if (baseVide && Object.values(filtres).some(Boolean)) {
+      const cleVide = '{}';
+      const videEnCache = cacheCatalogueEpreuves.get(cleVide);
+      let rowsVides;
+      if (videEnCache && Date.now() - videEnCache.moment < CACHE_EPREUVES_MS) {
+        rowsVides = videEnCache.rows;
+      } else {
+        rowsVides = await avecDelaiMaximum(
+          epreuves.listerEpreuves({}, { restGet: payments.supabaseRestGet }),
+          DELAI_MAX_BASE_EPREUVES_MS,
+          []
+        );
+        if (!Array.isArray(rowsVides)) rowsVides = [];
+        cacheCatalogueEpreuves.set(cleVide, { moment: Date.now(), rows: rowsVides });
+      }
+      baseVide = rowsVides.length === 0;
+    }
+
     let source = 'base';
     // Repli sur les épreuves types, lui aussi filtré et paginé (une page
     // suffit à l'élève, le reste arrive au clic sur « Voir plus »).
     // Le front charge ces documents par /v1/epreuves-types : il envoie
     // `repli=0` pour ne pas recevoir deux fois la même première page.
-    const repli = (catalogue.length || url.searchParams.get('repli') === '0')
+    const repli = (!baseVide || catalogue.length || url.searchParams.get('repli') === '0')
       ? null
       : epreuves.listerEpreuvesTypesPagines(filtres, {
         page: url.searchParams.get('page'),
@@ -5789,7 +5839,7 @@ async function journaliserAdmin(userId, action, cible, details) {
 // ── Approbation propriétaire pour connexion admin (2 admins) ─────────
 const ADMIN_APPROVAL_TTL_MINUTES = Math.max(2, Math.min(60, Number(process.env.ADMIN_APPROVAL_TTL_MINUTES || 10)));
 const ADMIN_APPROVAL_FAIL_CLOSED = String(process.env.ADMIN_APPROVAL_FAIL_CLOSED || 'on').toLowerCase() !== 'off';
-const ADMIN_APPROVAL_OWNER_EMAILS = (process.env.ADMIN_APPROVAL_OWNER_EMAILS || ADMIN_EMAILS_OFFICIELS.join(','))
+const ADMIN_APPROVAL_OWNER_EMAILS = (process.env.ADMIN_APPROVAL_OWNER_EMAILS || ADMIN_EMAILS.join(','))
   .split(',').map(s => s.trim().toLowerCase()).filter(Boolean);
 const ADMIN_APPROVAL_EMAIL_PROVIDER = String(process.env.ADMIN_APPROVAL_EMAIL_PROVIDER || '').trim().toLowerCase(); // resend | console | ''
 const RESEND_API_KEY = String(process.env.RESEND_API_KEY || '').trim();
@@ -5861,7 +5911,7 @@ async function approvalStorePatch(id, patch) {
  * l'appelant refuse alors l'accès (fail-closed) au lieu d'accepter un seul clic.
  */
 function ownersApprobateurs() {
-  const liste = (ADMIN_APPROVAL_OWNER_EMAILS.length ? ADMIN_APPROVAL_OWNER_EMAILS : ADMIN_EMAILS_OFFICIELS)
+  const liste = (ADMIN_APPROVAL_OWNER_EMAILS.length ? ADMIN_APPROVAL_OWNER_EMAILS : ADMIN_EMAILS)
     .map(e => String(e || '').trim().toLowerCase())
     .filter(Boolean);
   return [...new Set(liste)];
@@ -6061,7 +6111,7 @@ async function sendApprovalEmail({ to, approver, adminEmail, ip, userAgent, appr
 async function ensureAdminLoginApproval(ent, req) {
   if (!ADMIN_LOGIN_APPROVAL_REQUIRED) return { ok: true, required: false };
   if (!ent || !ent.isAdmin || !ent.userId) return { ok: true, required: false };
-  if (!ADMIN_EMAILS_OFFICIELS.includes(String(ent.email || '').toLowerCase())) return { ok: false, required: true, reason: 'not_official' };
+  if (!emailAdminAutorise(ent.email)) return { ok: false, required: true, reason: 'not_official' };
 
   const attendus = ownersApprobateurs();
   if (attendus.length < 2) {
@@ -6571,6 +6621,7 @@ async function handleAdminVerificationVerify(req, res) {
       code_introuve: 'Aucun code en attente. Demandez un nouveau code.',
       code_expire: 'Code expiré. Demandez un nouveau code.',
       code_invalide: 'Code invalide.',
+      trop_de_tentatives: 'Trop de codes faux : demandez un nouveau code.',
       deja_verifie: 'Session déjà vérifiée.'
     };
     return sendJson(res, 400, {
@@ -6886,7 +6937,7 @@ async function handleAdminComptesAdmins(req, res) {
         success: true,
         lectureComplete: false,
         admins: [],
-        autorises: ADMIN_EMAILS_OFFICIELS.slice(),
+        autorises: ADMIN_EMAILS.slice(),
         message: 'SUPABASE_SERVICE_KEY absente : le serveur ne peut pas lire la liste des administrateurs. ' +
           'Ajoute la clé service_role dans les variables d’environnement de Render.'
       });
@@ -6928,7 +6979,7 @@ async function handleAdminComptesAdmins(req, res) {
       lectureComplete: true,
       admins,
       intrus: intrus.length,
-      autorises: ADMIN_EMAILS_OFFICIELS.slice(),
+      autorises: ADMIN_EMAILS.slice(),
       // Rappel utile pour l'admin : la liste du serveur fait foi.
       message: intrus.length
         ? `${intrus.length} compte(s) portent le rôle « admin » sans être autorisés : ils sont refusés par le serveur.`
@@ -8144,6 +8195,16 @@ async function route(req, res) {
     return;
   }
 
+  // ── Page admin : jamais téléchargeable en direct ───────────────
+  // admin.html n'est servi que par /admin-panel (admin vérifié par code
+  // email). Une demande directe répond 404, sans redirection, pour ne pas
+  // confirmer l'existence du fichier ni laisser croire qu'il est public.
+  if (requestPath === '/admin.html') {
+    res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.end('404 — introuvable');
+    return;
+  }
+
   // ── Honeypot & Fichiers internes sensibles : blocage immédiat ──
   if (securite.detecterFichierInterdit(requestPath)) {
     securite.declencher('fichier_interdit', 'critique',
@@ -8835,8 +8896,8 @@ async function auditerAdminsNonAutorises() {
     for (const p of admins) {
       const email = String(p.email || '').trim().toLowerCase();
       const id = String(p.id || '').trim();
-      const isOfficial = ADMIN_EMAILS_OFFICIELS.includes(email);
-      if (isOfficial) continue;
+      const estAutorise = emailAdminAutorise(email) || ADMIN_EMAILS_OFFICIELS.includes(email);
+      if (estAutorise) continue;
       suspects.push({ id, email });
       try { securite.declencher('admin_non_autorise_scan', 'critique', `Admin non autorisé détecté par audit: ${email || id}`, 'system', '/internal/admin-audit', { restWrite: payments.supabaseRestWrite }); } catch (_) {}
       try { await journaliserAdmin(null, 'admin_auto_retrograde_scan', id, { email, ancien_role: 'admin', nouveau_role: 'client' }); } catch (_) {}

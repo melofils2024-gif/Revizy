@@ -43,10 +43,10 @@ peut donc pas servir de preuve d'identité.
 ADMIN_EMAILS=melofils2024@gmail.com,m.second-admin@exemple.com
 ```
 
-Liste vide = aucun administrateur autorisé (fail-closed). Variable absente =
-la liste par défaut du dépôt s'applique. Les **deux administrateurs officiels**
-restent autorisés dans tous les cas : un administrateur légitime ne peut pas
-être verrouillé dehors par une configuration serveur obsolète.
+Liste vide = aucun administrateur autorisé (fail-closed) : le back-office
+reste fermé à tout le monde, y compris aux deux comptes officiels. Variable
+absente = la liste par défaut du dépôt s'applique (les deux administrateurs
+officiels).
 
 ### 3. La vérification par code email est faite côté serveur
 
@@ -54,7 +54,9 @@ Après le mot de passe, l'administrateur doit valider un code à 6 chiffres
 envoyé par email à son adresse Gmail officielle (compte Supabase Auth).
 
 - Le code est valable 15 minutes et à usage unique. Un code validé ouvre
-  l'accès admin pendant 15 minutes.
+  l'accès admin pendant 15 minutes. Après 5 codes faux, le code en cours est
+  annulé et il faut en demander un nouveau. Le code est généré par le
+  générateur cryptographique de Node et comparé en temps constant.
 - Sans code validé, `exigerAdmin()` refuse tout l'espace admin avec le code
   `MFA_REQUIS` (403), et `/admin-panel` répond aussi 403.
 - Le contrôle est sur le serveur : modifier le JavaScript du navigateur, ou
@@ -82,8 +84,11 @@ envoyé par email à son adresse Gmail officielle (compte Supabase Auth).
   `campagne_publiee`, `campagne_masquee`, `document_televerse`, avec l'identifiant
   de l'auteur, la cible et les détails. Écriture par le serveur uniquement :
   aucune policy d'insertion n'est ouverte aux élèves.
-- Limitation de débit : **40 requêtes/minute/IP** sur `/v1/admin*` et
-  `/admin-panel` (en plus de la limite globale).
+- Limitation de débit : **20 requêtes/minute/IP** sur `/v1/admin*` et
+  `/admin-panel` (en plus de la limite globale). L'adresse IP est celle
+  calculée par Express derrière le proxy ; les en-têtes fournis par le client
+  (`cf-connecting-ip`, `X-Forwarded-For`) ne sont plus pris en compte, sinon
+  il suffisait de les changer pour contourner les limites.
 
 ### 6. L'audit des comptes administrateurs
 
@@ -167,8 +172,9 @@ Les réponses d'administration ajoutent `Cache-Control: no-store`.
 ## Vérifier l'état
 
 ```bash
-node tools/test-securite.js        # 64 contrôles (statiques + HTTP réels)
+node tools/test-securite.js        # ~100 contrôles (statiques + HTTP réels)
 node tools/test-epreuves-http.js    # parcours épreuve complet
+node tools/test-securite-bouclier.js # détection des automates et blocages
 node tools/audit-site.js            # secrets en clair, anomalies
 ```
 
